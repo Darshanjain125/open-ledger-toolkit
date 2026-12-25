@@ -1,0 +1,160 @@
+"""Command-line interface: python -m open_ledger <command> ...
+
+Commands:
+    demo                 run a full worked example end to end
+    statements CHART JOURNAL   trial balance + P&L + balance sheet from CSVs
+    emi PRINCIPAL RATE MONTHS  loan amortisation summary
+    npv RATE FLOW...     net present value of cash flows (first is today)
+    irr FLOW...          internal rate of return
+    breakeven FIXED PRICE VARIABLE
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from . import __version__
+from .core import (
+    Account,
+    ChartOfAccounts,
+    GeneralLedger,
+    JournalEntry,
+    JournalLine,
+    format_money,
+    load_journal_csv,
+)
+from .finance import break_even, irr, loan_amortisation, npv
+
+
+def _print_statements(ledger: GeneralLedger) -> None:
+    print("TRIAL BALANCE")
+    for row in ledger.trial_balance():
+        print(f"  {row['account_code']}  {row['account_name']:<36} "
+              f"Dr {format_money(row['debit']):>16}  "
+              f"Cr {format_money(row['credit']):>16}")
+    debit, credit = ledger.trial_balance_totals()
+    print(f"  Totals: Dr {format_money(debit)}  Cr {format_money(credit)}")
+
+    pnl = ledger.profit_and_loss()
+    print("\nPROFIT AND LOSS")
+    for group, amount in pnl["revenue"].items():
+        print(f"  {group:<40} {format_money(amount):>16}")
+    for group, amount in pnl["expenses"].items():
+        print(f"  {group:<40} ({format_money(amount):>15})")
+    print(f"  {'Profit for the period':<40} {format_money(pnl['profit']):>16}")
+
+    sheet = ledger.balance_sheet()
+    print("\nBALANCE SHEET")
+    print(f"  Total assets:      {format_money(sheet['total_assets']):>16}")
+    print(f"  Total liabilities: {format_money(sheet['total_liabilities']):>16}")
+    print(f"  Equity incl. profit:{format_money(sheet['total_equity_including_profit']):>15}")
+    print(f"  Balanced: {'YES' if sheet['balanced'] else 'NO — difference ' + format_money(sheet['difference'])}")
+
+
+def demo() -> int:
+    chart = ChartOfAccounts([
+        Account("1001", "Cash and bank", "asset", "Current assets"),
+        Account("1101", "Trade receivables", "asset", "Current assets"),
+        Account("1201", "Equipment", "asset", "Non-current assets"),
+        Account("2001", "Share capital", "equity", "Equity"),
+        Account("2201", "Trade payables", "liability", "Current liabilities"),
+        Account("3001", "Revenue", "revenue", "Revenue"),
+        Account("3101", "Operating expenses", "expense", "Expenses"),
+    ])
+    ledger = GeneralLedger(chart)
+    ledger.post_many([
+        JournalEntry("JV-001", date(2026, 4, 1), [
+            JournalLine("1001", debit=Decimal("700000")),
+            JournalLine("2001", credit=Decimal("700000")),
+        ], narration="Capital introduced"),
+        JournalEntry("JV-002", date(2026, 4, 5), [
+            JournalLine("1201", debit=Decimal("600000")),
+            JournalLine("1001", credit=Decimal("600000")),
+        ], narration="Equipment purchased"),
+        JournalEntry("JV-003", date(2026, 4, 20), [
+            JournalLine("1101", debit=Decimal("500000")),
+            JournalLine("3001", credit=Decimal("500000")),
+        ], narration="Services invoiced"),
+        JournalEntry("JV-004", date(2026, 4, 25), [
+            JournalLine("3101", debit=Decimal("400000")),
+            JournalLine("2201", credit=Decimal("400000")),
+        ], narration="Operating costs accrued"),
+        JournalEntry("JV-005", date(2026, 4, 28), [
+            JournalLine("1001", debit=Decimal("250000")),
+            JournalLine("1101", credit=Decimal("250000")),
+        ], narration="Customer receipt"),
+    ])
+    _print_statements(ledger)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="open_ledger",
+        description=f"Open Ledger Toolkit v{__version__} — accounting suite CLI",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("demo", help="run a full worked example")
+    statements = sub.add_parser("statements", help="statements from CSV files")
+    statements.add_argument("chart", type=Path)
+    statements.add_argument("journal", type=Path)
+    emi = sub.add_parser("emi", help="loan amortisation summary")
+    emi.add_argument("principal")
+    emi.add_argument("annual_rate_percent")
+    emi.add_argument("months", type=int)
+    npv_cmd = sub.add_parser("npv", help="net present value")
+    npv_cmd.add_argument("rate_percent")
+    npv_cmd.add_argument("flows", nargs="+")
+    irr_cmd = sub.add_parser("irr", help="internal rate of return")
+    irr_cmd.add_argument("flows", nargs="+")
+    be = sub.add_parser("breakeven", help="break-even analysis")
+    be.add_argument("fixed_costs")
+    be.add_argument("price_per_unit")
+    be.add_argument("variable_cost_per_unit")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "demo":
+            return demo()
+        if args.command == "statements":
+            ledger = GeneralLedger(ChartOfAccounts.from_csv(args.chart))
+            ledger.post_many(load_journal_csv(args.journal))
+            _print_statements(ledger)
+            return 0
+        if args.command == "emi":
+            result = loan_amortisation(
+                Decimal(args.principal), Decimal(args.annual_rate_percent),
+                args.months,
+            )
+            print(f"EMI: {format_money(result['emi'])}")
+            print(f"Total interest: {format_money(result['total_interest'])}")
+            print(f"Total payment: {format_money(result['total_payment'])}")
+            return 0
+        if args.command == "npv":
+            flows = [Decimal(f) for f in args.flows]
+            print(f"NPV: {format_money(npv(flows, Decimal(args.rate_percent)))}")
+            return 0
+        if args.command == "irr":
+            flows = [Decimal(f) for f in args.flows]
+            print(f"IRR: {irr(flows)}%")
+            return 0
+        if args.command == "breakeven":
+            result = break_even(
+                Decimal(args.fixed_costs), Decimal(args.price_per_unit),
+                Decimal(args.variable_cost_per_unit),
+            )
+            for key, value in result.items():
+                print(f"{key}: {value}")
+            return 0
+    except (ValueError, OSError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
