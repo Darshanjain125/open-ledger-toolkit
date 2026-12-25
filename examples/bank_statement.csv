@@ -1,0 +1,5 @@
+date,reference,description,amount
+2026-01-06,CHQ-1042,Cheque paid,-45000
+2026-01-13,NEFT-881,NEFT credit,120000
+2026-01-21,UPI-5521,UPI debit,-3500
+2026-01-30,BANK-CHG,Bank charges,-850
