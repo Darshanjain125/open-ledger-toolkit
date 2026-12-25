@@ -1,0 +1,3 @@
+entry_id,date,voucher_type,account_code,debit,credit,narration,cost_centre,party,reference
+JV-001,2026-04-01,JV,1001,700000,,Capital introduced,,,BANK-001
+JV-001,2026-04-01,JV,2001,,700000,Capital introduced,,,BANK-001

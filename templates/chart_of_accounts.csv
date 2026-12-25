@@ -1,0 +1,18 @@
+account_code,account_name,account_type,reporting_group,parent_code,currency
+1001,Cash and bank balances,asset,Current assets,,INR
+1101,Trade receivables,asset,Current assets,,INR
+1151,Inventories,asset,Current assets,,INR
+1201,Property plant and equipment,asset,Non-current assets,,INR
+1251,Intangible assets,asset,Non-current assets,,INR
+2001,Share capital,equity,Equity,,INR
+2051,Retained earnings,equity,Equity,,INR
+2101,Long-term borrowings,liability,Non-current liabilities,,INR
+2201,Trade payables,liability,Current liabilities,,INR
+2251,Statutory dues payable,liability,Current liabilities,,INR
+3001,Revenue from operations,revenue,Revenue,,INR
+3051,Other income,revenue,Other income,,INR
+3101,Cost of materials consumed,expense,Expenses,,INR
+3151,Employee benefits expense,expense,Expenses,,INR
+3201,Depreciation and amortisation,expense,Expenses,,INR
+3251,Finance costs,expense,Expenses,,INR
+3301,Other expenses,expense,Expenses,,INR

@@ -1,0 +1,2 @@
+supplier_name,supplier_gstin,invoice_number,invoice_date,taxable_value,cgst,sgst,igst,total_tax,in_gstr2b,status,action
+Example Supplier Pvt Ltd,27ABCDE1234F1Z5,INV-1,2026-11-05,100000,9000,9000,0,18000,Yes,Matched,

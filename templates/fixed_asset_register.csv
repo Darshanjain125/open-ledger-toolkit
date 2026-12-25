@@ -1,0 +1,3 @@
+asset_id,asset_name,category,purchase_date,cost,residual_value,useful_life_years,method,wdv_rate_percent,location,custodian
+FA-001,Laptop,Computers,2026-04-10,85000,5000,3,SLM,,Mumbai office,Finance
+FA-002,Delivery vehicle,Vehicles,2026-05-01,950000,95000,8,WDV,15,Warehouse,Operations
