@@ -1,0 +1,11 @@
+entry_id,date,voucher_type,account_code,debit,credit,narration,cost_centre,party,reference
+JV-001,2026-04-01,JV,1001,700000,,Capital introduced,,,
+JV-001,2026-04-01,JV,2001,,700000,Capital introduced,,,
+JV-002,2026-04-05,JV,1201,600000,,Equipment purchased,,,
+JV-002,2026-04-05,JV,1001,,600000,Equipment purchased,,,
+JV-003,2026-04-20,SI,1101,500000,,Services invoiced,,Customer A,INV-101
+JV-003,2026-04-20,SI,3001,,500000,Services invoiced,,Customer A,INV-101
+JV-004,2026-04-25,JV,3101,400000,,Operating costs accrued,,,
+JV-004,2026-04-25,JV,2201,,400000,Operating costs accrued,,,
+JV-005,2026-04-28,BR,1001,250000,,Customer receipt,,Customer A,NEFT-881
+JV-005,2026-04-28,BR,1101,,250000,Customer receipt,,Customer A,NEFT-881
