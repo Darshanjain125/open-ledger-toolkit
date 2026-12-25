@@ -14,9 +14,12 @@ Most small finance teams do not need another expensive ERP module. They need cle
 | Intercompany reconciliation | `templates/intercompany_reconciliation_template.csv` | Counterparty-wise balances, differences, and confirmation status |
 | Power Query | `power-query/fnCleanAmount.pq` | Converts messy amount text such as `(1,234.50)`, `₹ 2,000`, and `1,000 Cr` into numbers |
 | Power Query | `power-query/fnAgeingBucket.pq` | Buckets open items into 0-30, 31-60, 61-90, and 90+ day ageing |
+| Power Query | `power-query/fnReconcile.pq` | Flags each row of one list Matched/Unmatched against another, on reference + amount |
 | Validator | `tools/validate_trial_balance.py` | Checks that debits equal credits, flags blank groups, duplicate account codes, and negative debit/credit entries |
-| Example | `examples/sample_trial_balance.csv` | Small worked example you can run the validator against |
+| Reconciler | `tools/reconcile.py` | Matches two transaction lists one-to-one, suggests amount-only matches, and reports unmatched items with totals |
+| Examples | `examples/` | Worked examples for the validator and the reconciler |
 | Checklist | `docs/month-end-close-checklist.md` | A practical month-end close sequence for small teams |
+| Guide | `docs/reconciliation-guide.md` | How the matching rules work, in the CLI and in Power Query |
 
 ## Quick start
 
@@ -34,13 +37,31 @@ OK: 8 accounts, total debits = total credits = 1,650,000.00
 
 The validator exits with a non-zero status and prints one line per problem when it finds an imbalance, a duplicate account code, a missing reporting group, or a negative amount.
 
-### 2. Use the templates in Excel
+### 2. Reconcile two lists
+
+```bash
+python tools/reconcile.py examples/books_ledger.csv examples/bank_statement.csv
+```
+
+```text
+Exact matches: 3
+Suggested matches (same amount, check reference): 0
+Unmatched in books_ledger.csv: 1
+  - CHQ-1057: -60,000.00
+Unmatched in bank_statement.csv: 1
+  - BANK-CHG: -850.00
+Unmatched totals: left -60,000.00, right -850.00, difference -59,150.00
+```
+
+Exact matches need the same reference and amount (reference comparison ignores case, spacing, and punctuation, because bank narrations mangle references). Amount-only matches are suggested for you to confirm, never auto-matched. See [docs/reconciliation-guide.md](docs/reconciliation-guide.md).
+
+### 3. Use the templates in Excel
 
 1. Open any CSV in `templates/` with Excel, or load it through **Data > From Text/CSV** so Power Query keeps the column types.
 2. Replace the sample rows with your ledger export.
 3. Keep the header row unchanged — the validator and the Power Query functions rely on those column names.
 
-### 3. Use the Power Query functions
+### 4. Use the Power Query functions
 
 1. In Excel, open **Data > Get Data > Launch Power Query Editor**.
 2. Choose **Home > New Source > Other Sources > Blank Query**, then **View > Advanced Editor**.
@@ -57,7 +78,7 @@ Financial reporting quality usually fails at the boring layer: unmapped accounts
 ## Roadmap
 
 - [ ] Excel workbook version of each template with data validation and conditional formatting
-- [ ] Power Query reconciliation function that matches two lists on amount + reference and reports unmatched items
+- [x] Reconciliation matching on amount + reference with unmatched reporting — `tools/reconcile.py` and `power-query/fnReconcile.pq` (v0.2.0)
 - [ ] Schedule III Division I and Division III mapping starters
 - [ ] GST input-credit reconciliation template (books vs. GSTR-2B)
 - [ ] Ageing summary that feeds expected-credit-loss workings
