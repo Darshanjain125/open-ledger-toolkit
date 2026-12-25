@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 - 2026-12-25
+
+The full accounting suite.
+
+- New `open_ledger` package: core double-entry accounting (chart of accounts, validated journals, general ledger, trial balance, P&L, balance sheet), operations (ageing/ECL, SLM/WDV depreciation, FIFO/weighted-average inventory, GST ITC reconciliation vs. GSTR-2B, GST summary, TDS, payroll estimate, prepaid schedules), finance (EMI amortisation, NPV/IRR/CAGR/payback, ratios, working-capital cycle, break-even, budget variance, FX revaluation, indirect cash flow), and consolidation (entity aggregation, intercompany differences, eliminations, NCI, goodwill)
+- CLI: `python -m open_ledger demo|statements|emi|npv|irr|breakeven`
+- New templates (chart of accounts, journal, fixed-asset register, GST ITC, budget vs. actual), worked chart/journal examples, FEATURES.md, user guide, pyproject packaging
+- 26 unit tests total, all passing
+
 ## 0.2.0 - 2026-12-25
 
 Reconciliation matching, the first roadmap feature.

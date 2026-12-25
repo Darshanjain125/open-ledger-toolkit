@@ -1,8 +1,26 @@
 # Open Ledger Toolkit
 
-Free, open-source templates and automation for month-end close, reconciliations, and financial reporting — built for accountants, bookkeepers, and small finance teams who work in Excel.
+**A free, open-source accounting and finance suite** — double-entry ledger, financial statements, reconciliations, GST, depreciation, inventory, payroll estimates, group consolidation, ratio analysis, and Excel/Power Query automation, in one inspectable toolkit with zero dependencies.
 
-Most small finance teams do not need another expensive ERP module. They need clean templates, repeatable checks, and automation they can inspect. This toolkit provides exactly that: documented CSV/Excel-ready templates, reusable Power Query functions, and a small validator that catches common trial-balance errors before reporting starts.
+Built for accountants, bookkeepers, and small finance teams. Most small teams do not need another expensive ERP module; they need clean templates, repeatable checks, and automation they can inspect. This suite provides exactly that — see [FEATURES.md](FEATURES.md) for the full feature map and [docs/user-guide.md](docs/user-guide.md) to get started.
+
+```bash
+python -m open_ledger demo
+python -m open_ledger statements examples/chart_of_accounts.csv examples/journal.csv
+```
+
+## The suite
+
+| Module | What it does |
+| --- | --- |
+| `open_ledger/core.py` | Chart of accounts, validated double-entry journals, general ledger, trial balance, profit & loss, balance sheet |
+| `open_ledger/operations.py` | Ageing + expected credit loss, SLM/WDV depreciation, FIFO/weighted-average inventory, GST ITC reconciliation vs. GSTR-2B, GST summary, TDS summary, payroll estimate, prepaid schedules |
+| `open_ledger/finance.py` | Loan EMI amortisation, NPV, IRR, CAGR, payback, ratio analysis, working-capital cycle, break-even, budget variance, FX revaluation, indirect cash-flow builder |
+| `open_ledger/consolidation.py` | Entity trial-balance aggregation, intercompany differences, elimination journals, NCI, goodwill |
+| `tools/` | Trial-balance validator and two-list reconciler CLIs |
+| `templates/` + `power-query/` | Excel-ready templates and reusable Power Query functions |
+
+26 unit tests cover the suite: `python -m unittest discover -s tests`
 
 ## What is included
 
@@ -77,11 +95,13 @@ Financial reporting quality usually fails at the boring layer: unmapped accounts
 
 ## Roadmap
 
-- [ ] Excel workbook version of each template with data validation and conditional formatting
-- [x] Reconciliation matching on amount + reference with unmatched reporting — `tools/reconcile.py` and `power-query/fnReconcile.pq` (v0.2.0)
+- [x] Reconciliation matching on amount + reference with unmatched reporting (v0.2.0)
+- [x] Full accounting suite: ledger, statements, GST ITC vs. GSTR-2B, ageing/ECL, depreciation, inventory, consolidation, analysis (v1.0.0)
+- [ ] Excel workbook versions of templates with data validation and conditional formatting
 - [ ] Schedule III Division I and Division III mapping starters
-- [ ] GST input-credit reconciliation template (books vs. GSTR-2B)
-- [ ] Ageing summary that feeds expected-credit-loss workings
+- [ ] Multi-currency ledger with period-end revaluation journals
+- [ ] HTML/PDF reporting pack generator
+- [ ] Importers for common ERP/tally-style exports
 
 ## Contributing
 

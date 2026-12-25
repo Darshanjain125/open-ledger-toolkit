@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "open-ledger-toolkit"
+version = "1.0.0"
+description = "Free open-source accounting and finance suite: double-entry ledger, statements, reconciliations, GST, depreciation, inventory, consolidation, and analysis."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Darshan Parmar" }]
+keywords = ["accounting", "finance", "excel", "power-query", "gst", "reconciliation", "schedule-iii", "ind-as"]
+
+[project.scripts]
+open-ledger = "open_ledger.cli:main"
+
+[tool.setuptools]
+packages = ["open_ledger"]
