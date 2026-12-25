@@ -1,0 +1,4 @@
+counterparty,account,our_balance,their_balance,difference,currency,status,confirmation_received,notes
+Subsidiary A,Receivable,500000,500000,0,INR,Agreed,Yes,
+Subsidiary B,Payable,-275000,-270000,-5000,INR,Difference under review,No,Invoice booked in next period by counterparty
+Parent company,Loan payable,-1000000,-1000000,0,INR,Agreed,Yes,Interest accrued separately

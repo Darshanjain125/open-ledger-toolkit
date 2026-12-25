@@ -1,0 +1,21 @@
+reporting_group,schedule_iii_line,statement,notes
+Equity,Equity share capital,Balance sheet,Division II presentation
+Equity,Other equity,Balance sheet,Reserves and surplus and other comprehensive income
+Non-current liabilities,Non-current liabilities - Borrowings,Balance sheet,Split current maturities to current liabilities
+Non-current liabilities,Non-current liabilities - Provisions,Balance sheet,Long-term employee benefit obligations
+Current liabilities,Current liabilities - Borrowings,Balance sheet,Including current maturities of long-term debt
+Current liabilities,Current liabilities - Trade payables,Balance sheet,Disclose MSME and other creditors separately
+Current liabilities,Current liabilities - Other financial liabilities,Balance sheet,Accrued expenses and deposits
+Non-current assets,Non-current assets - Property plant and equipment,Balance sheet,Carrying amount after depreciation
+Non-current assets,Non-current assets - Intangible assets,Balance sheet,Carrying amount after amortisation
+Non-current assets,Non-current assets - Financial assets,Balance sheet,Investments loans and other financial assets
+Current assets,Current assets - Inventories,Balance sheet,Lower of cost and net realisable value
+Current assets,Current assets - Trade receivables,Balance sheet,With ageing schedule disclosure
+Current assets,Current assets - Cash and cash equivalents,Balance sheet,Bank balances and cash on hand
+Revenue,Revenue from operations,Statement of profit and loss,Net of taxes collected on behalf of government
+Revenue,Other income,Statement of profit and loss,Interest and miscellaneous income
+Expenses,Cost of materials consumed,Statement of profit and loss,Where applicable
+Expenses,Employee benefits expense,Statement of profit and loss,Salaries provident fund and welfare
+Expenses,Finance costs,Statement of profit and loss,Interest and borrowing costs
+Expenses,Depreciation and amortisation expense,Statement of profit and loss,As per useful life assessment
+Expenses,Other expenses,Statement of profit and loss,All remaining operating expenses

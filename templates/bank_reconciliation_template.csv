@@ -1,0 +1,4 @@
+date,reference,description,amount_in_books,amount_in_bank,difference,status,ageing_bucket,action_owner,notes
+2026-01-05,CHQ-1042,Supplier payment,-45000,-45000,0,Matched,0-30,,
+2026-01-28,NEFT-881,Customer receipt,120000,,120000,In books not in bank,0-30,Accounts receivable,Check value date
+2026-01-30,BANK-CHG,Bank charges,,-850,850,In bank not in books,0-30,Accounts payable,Book the charges

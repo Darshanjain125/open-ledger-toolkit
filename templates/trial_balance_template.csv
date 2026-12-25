@@ -1,0 +1,9 @@
+account_code,account_name,debit,credit,reporting_group
+1001,Cash and bank balances,,,Current assets
+1101,Trade receivables,,,Current assets
+1201,Property plant and equipment,,,Non-current assets
+2001,Share capital,,,Equity
+2101,Long-term borrowings,,,Non-current liabilities
+2201,Trade payables,,,Current liabilities
+3001,Revenue from operations,,,Revenue
+3101,Operating expenses,,,Expenses
