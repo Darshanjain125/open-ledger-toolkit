@@ -1,0 +1,276 @@
+"""Tests for the open_ledger suite (standard library only).
+
+Run with:  python -m unittest discover -s tests
+"""
+
+import sys
+import unittest
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from open_ledger.consolidation import (  # noqa: E402
+    aggregate_trial_balances,
+    elimination_entry,
+    goodwill,
+    intercompany_differences,
+    non_controlling_interest,
+)
+from open_ledger.core import (  # noqa: E402
+    Account,
+    ChartOfAccounts,
+    GeneralLedger,
+    JournalEntry,
+    JournalLine,
+    money,
+)
+from open_ledger.finance import (  # noqa: E402
+    break_even,
+    budget_variance,
+    cagr,
+    fx_revaluation,
+    indirect_cash_flow,
+    irr,
+    loan_amortisation,
+    npv,
+    payback_period,
+    ratio_analysis,
+    working_capital_cycle,
+)
+from open_ledger.operations import (  # noqa: E402
+    FixedAsset,
+    GstInvoice,
+    InventoryMovement,
+    OpenItem,
+    ageing_summary,
+    depreciation_schedule,
+    expected_credit_loss,
+    gst_itc_reconciliation,
+    gst_summary,
+    inventory_valuation,
+    payroll_estimate,
+    prepaid_schedule,
+    tds_summary,
+)
+
+D = Decimal
+
+
+def demo_ledger() -> GeneralLedger:
+    chart = ChartOfAccounts([
+        Account("1001", "Cash", "asset", "Current assets"),
+        Account("1101", "Receivables", "asset", "Current assets"),
+        Account("2001", "Share capital", "equity", "Equity"),
+        Account("2201", "Payables", "liability", "Current liabilities"),
+        Account("3001", "Revenue", "revenue", "Revenue"),
+        Account("3101", "Expenses", "expense", "Expenses"),
+    ])
+    ledger = GeneralLedger(chart)
+    ledger.post_many([
+        JournalEntry("1", date(2026, 4, 1), [
+            JournalLine("1001", debit=D("700000")),
+            JournalLine("2001", credit=D("700000")),
+        ]),
+        JournalEntry("2", date(2026, 4, 20), [
+            JournalLine("1101", debit=D("500000")),
+            JournalLine("3001", credit=D("500000")),
+        ]),
+        JournalEntry("3", date(2026, 4, 25), [
+            JournalLine("3101", debit=D("400000")),
+            JournalLine("2201", credit=D("400000")),
+        ]),
+    ])
+    return ledger
+
+
+class CoreTests(unittest.TestCase):
+    def test_money_parsing(self):
+        self.assertEqual(money("(1,234.50)"), D("-1234.50"))
+        self.assertEqual(money("₹ 2,000 Cr"), D("-2000.00"))
+        self.assertEqual(money("500 Dr"), D("500.00"))
+
+    def test_unbalanced_entry_rejected(self):
+        ledger = demo_ledger()
+        with self.assertRaises(ValueError):
+            ledger.post(JournalEntry("X", date(2026, 5, 1), [
+                JournalLine("1001", debit=D("100")),
+                JournalLine("3001", credit=D("90")),
+            ]))
+
+    def test_statements_balance(self):
+        ledger = demo_ledger()
+        debit, credit = ledger.trial_balance_totals()
+        self.assertEqual(debit, credit)
+        pnl = ledger.profit_and_loss()
+        self.assertEqual(pnl["profit"], D("100000.00"))
+        sheet = ledger.balance_sheet()
+        self.assertTrue(sheet["balanced"])
+        self.assertEqual(sheet["total_assets"], D("1200000.00"))
+
+
+class OperationsTests(unittest.TestCase):
+    def test_ageing_and_ecl(self):
+        items = [
+            OpenItem("A", "INV-1", date(2026, 12, 20), D("100000")),
+            OpenItem("B", "INV-2", date(2025, 1, 1), D("50000")),
+        ]
+        summary = ageing_summary(items, date(2026, 12, 25))
+        self.assertEqual(summary["by_bucket"]["0-30"], D("100000.00"))
+        self.assertEqual(summary["by_bucket"]["365+"], D("50000.00"))
+        ecl = expected_credit_loss(items, date(2026, 12, 25))
+        # 1% of 100,000 + 75% of 50,000
+        self.assertEqual(ecl["total_provision"], D("38500.00"))
+
+    def test_depreciation_slm_and_wdv(self):
+        asset = FixedAsset("FA-1", "Machine", D("110000"), date(2026, 4, 1),
+                           D("10"), residual_value=D("10000"))
+        schedule = depreciation_schedule(asset, 10)
+        self.assertEqual(schedule[0]["depreciation"], D("10000.00"))
+        self.assertEqual(schedule[-1]["closing_book_value"], D("10000.00"))
+        wdv = FixedAsset("FA-2", "Vehicle", D("100000"), date(2026, 4, 1),
+                         D("5"), method="WDV", wdv_rate_percent=D("20"))
+        self.assertEqual(
+            depreciation_schedule(wdv, 1)[0]["depreciation"], D("20000.00")
+        )
+
+    def test_inventory_fifo_vs_wavg(self):
+        movements = [
+            InventoryMovement("Widget", date(2026, 1, 1), D("100"), D("10")),
+            InventoryMovement("Widget", date(2026, 1, 10), D("100"), D("20")),
+            InventoryMovement("Widget", date(2026, 1, 20), D("-150")),
+        ]
+        fifo = inventory_valuation(movements, "FIFO")["Widget"]
+        self.assertEqual(fifo["closing_value"], D("1000.00"))  # 50 @ 20
+        self.assertEqual(fifo["cost_of_goods_issued"], D("2000.00"))
+        wavg = inventory_valuation(movements, "WAVG")["Widget"]
+        self.assertEqual(wavg["closing_value"], D("750.00"))  # 50 @ 15
+
+    def test_gst_itc_reconciliation(self):
+        books = [
+            GstInvoice("27ABCDE1234F1Z5", "INV-1", date(2026, 11, 5),
+                       D("100000"), D("18000")),
+            GstInvoice("27ABCDE1234F1Z5", "INV-2", date(2026, 11, 9),
+                       D("50000"), D("9000")),
+        ]
+        portal = [
+            GstInvoice("27ABCDE1234F1Z5", "inv 1", date(2026, 11, 5),
+                       D("100000"), D("18000")),
+            GstInvoice("29XYZAB9876Q1Z2", "B-77", date(2026, 11, 12),
+                       D("20000"), D("3600")),
+        ]
+        result = gst_itc_reconciliation(books, portal)
+        self.assertEqual(result["matched_itc"], D("18000.00"))
+        self.assertEqual(result["itc_at_risk"], D("9000.00"))
+        self.assertEqual(result["itc_unclaimed"], D("3600.00"))
+        summary = gst_summary(D("25000"), D("18000"))
+        self.assertEqual(summary["tax_payable_in_cash"], D("7000.00"))
+
+    def test_tds_payroll_prepaid(self):
+        tds = tds_summary([
+            {"section": "194C", "party": "A", "amount": "100000",
+             "rate_percent": "1"},
+            {"section": "194J", "party": "B", "amount": "50000",
+             "rate_percent": "10"},
+        ])
+        self.assertEqual(tds["total_tds"], D("6000.00"))
+        payroll = payroll_estimate(D("30000"))
+        self.assertEqual(payroll["employee_pf"], D("1800.00"))  # 12% of 15,000
+        self.assertEqual(payroll["employee_esi"], D("0"))  # above ESI limit
+        schedule = prepaid_schedule(D("120000"), date(2026, 4, 1), 12)
+        self.assertEqual(schedule[0]["expense_recognised"], D("10000.00"))
+        self.assertEqual(schedule[-1]["prepaid_balance"], D("0.00"))
+
+
+class FinanceTests(unittest.TestCase):
+    def test_loan_emi(self):
+        result = loan_amortisation(D("100000"), D("12"), 12)
+        self.assertEqual(result["emi"], D("8884.88"))
+        self.assertEqual(result["schedule"][-1]["closing_balance"], D("0.00"))
+
+    def test_npv_irr_cagr_payback(self):
+        flows = [D("-100000"), D("40000"), D("40000"), D("40000")]
+        self.assertGreater(npv(flows, D("10")), D("-1000"))
+        self.assertLess(npv(flows, D("10")), D("0"))
+        self.assertAlmostEqual(float(irr(flows)), 9.70, places=1)
+        self.assertEqual(cagr(D("100"), D("121"), D("2")), D("10.0000"))
+        self.assertEqual(payback_period(flows), D("2.5"))
+
+    def test_ratios_and_cycle(self):
+        ratios = ratio_analysis(
+            revenue=D("1000000"), cost_of_goods_sold=D("600000"),
+            gross_profit=D("400000"), operating_profit=D("200000"),
+            net_profit=D("150000"), current_assets=D("500000"),
+            inventory=D("200000"), current_liabilities=D("250000"),
+            total_assets=D("1500000"), total_equity=D("900000"),
+            total_debt=D("600000"), receivables=D("250000"),
+            payables=D("150000"),
+        )
+        self.assertEqual(ratios["current_ratio"], D("2.0000"))
+        self.assertEqual(ratios["net_margin_percent"], D("15.0000"))
+        cycle = working_capital_cycle(
+            inventory=D("200000"), receivables=D("250000"),
+            payables=D("150000"), cost_of_goods_sold=D("600000"),
+            revenue=D("1000000"),
+        )
+        self.assertIsNotNone(cycle["cash_conversion_cycle_days"])
+
+    def test_breakeven_variance_fx_cashflow(self):
+        be = break_even(D("500000"), D("1000"), D("600"))
+        self.assertEqual(be["break_even_units"], D("1250.00"))
+        variance = budget_variance([
+            {"item": "Revenue", "budget": "100", "actual": "120",
+             "favourable_when": "higher"},
+            {"item": "Rent", "budget": "50", "actual": "60",
+             "favourable_when": "lower"},
+        ])
+        self.assertTrue(variance["rows"][0]["favourable"])
+        self.assertFalse(variance["rows"][1]["favourable"])
+        fx = fx_revaluation(
+            [{"currency": "USD", "foreign_amount": "1000", "book_rate": "83"}],
+            {"USD": D("84.50")},
+        )
+        self.assertEqual(fx["total_gain_loss_inr"], D("1500.00"))
+        cash = indirect_cash_flow(
+            profit_before_tax=D("100000"), depreciation=D("20000"),
+            working_capital_changes=D("-10000"), tax_paid=D("25000"),
+            investing=D("-50000"), financing=D("30000"),
+            opening_cash=D("10000"),
+        )
+        self.assertEqual(cash["closing_cash"], D("75000.00"))
+
+
+class ConsolidationTests(unittest.TestCase):
+    def test_aggregation_and_intercompany(self):
+        combined = aggregate_trial_balances({
+            "Parent": [{"account_code": "1101", "account_name": "Receivables",
+                        "reporting_group": "Current assets",
+                        "debit": "500000", "credit": "0"}],
+            "Sub": [{"account_code": "1101", "account_name": "Receivables",
+                     "reporting_group": "Current assets",
+                     "debit": "200000", "credit": "0"}],
+        })
+        self.assertEqual(combined[0]["debit"], D("700000.00"))
+        result = intercompany_differences([
+            {"entity": "Parent", "counterparty": "Sub",
+             "account": "Loan", "amount": "500000"},
+            {"entity": "Sub", "counterparty": "Parent",
+             "account": "Loan", "amount": "-480000"},
+        ])
+        self.assertEqual(len(result["differences"]), 1)
+        self.assertEqual(result["differences"][0]["net_difference"],
+                         D("20000.00"))
+
+    def test_elimination_nci_goodwill(self):
+        entry = elimination_entry("ELIM-1", date(2026, 12, 31),
+                                  "2201", "1101", D("500000"))
+        self.assertEqual(entry.total_debit, entry.total_credit)
+        nci = non_controlling_interest(D("1000000"), D("200000"), D("80"))
+        self.assertEqual(nci["nci_share_of_net_assets"], D("200000.00"))
+        gw = goodwill(D("900000"), D("200000"), D("0"), D("1000000"))
+        self.assertEqual(gw["goodwill"], D("100000.00"))
+
+
+if __name__ == "__main__":
+    unittest.main()
