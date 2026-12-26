@@ -91,7 +91,7 @@ def build() -> Path:
         ("To add rows, insert them above the totals row so formulas expand automatically.", None),
         ("Sample figures are invented. Replace them with your own data; keep header rows unchanged.", None),
         ("", None),
-        ("Sheets: Chart_of_Accounts · Journal · Trial_Balance · Bank_Reconciliation · Ageing_ECL ·", None),
+        ("Sheets: Chart_of_Accounts · Journal · Trial_Balance · Bank_Reconciliation · Ageing_ECL · MIS_Dashboard ·", None),
         ("Fixed_Assets · GST_ITC · Budget_vs_Actual · Loan_EMI · Ratios", None),
         ("", None),
         ("Companion Python suite, Power Query functions and guides: github.com/Darshanjain125/open-ledger-toolkit", None),
@@ -367,6 +367,80 @@ def build() -> Path:
             cell.number_format = PERCENT
         else:
             cell.number_format = '0.00'
+
+    # ------------------------------------------------------- MIS dashboard
+    ws = setup_sheet(
+        wb.create_sheet(), "MIS_Dashboard",
+        ["Month", "Revenue", "Expenses", "Profit", "Margin %",
+         "Revenue growth %", "Cash & bank", "Receivables", "Payables"],
+        [14, 16, 16, 16, 11, 17, 16, 16, 16],
+    )
+    mis_sample = [
+        ("2026-04", 500000, 400000, 350000, 250000, 400000),
+        ("2026-05", 560000, 430000, 410000, 270000, 390000),
+        ("2026-06", 610000, 455000, 480000, 260000, 375000),
+    ]
+    mis_rows = []
+    for i, (month, revenue, expenses, cash, recv, pay) in enumerate(
+            mis_sample, start=2):
+        growth = f'=IF(B{i-1}=0,"",(B{i}-B{i-1})/B{i-1})' if i > 2 else None
+        mis_rows.append([
+            month, revenue, expenses, f"=B{i}-C{i}",
+            f'=IF(B{i}=0,"",D{i}/B{i})', growth, cash, recv, pay,
+        ])
+    add_rows(ws, mis_rows, input_columns={1, 2, 3, 7, 8, 9},
+             money_columns={2, 3, 4, 7, 8, 9}, percent_columns={5, 6})
+    ws["A6"] = "Total / latest"
+    ws["A6"].font = Font(bold=True)
+    for column in "BCD":
+        ws[f"{column}6"] = f"=SUM({column}2:{column}4)"
+        ws[f"{column}6"].fill = FORMULA_FILL
+        ws[f"{column}6"].font = Font(bold=True)
+        ws[f"{column}6"].number_format = MONEY
+    ws["E6"] = '=IF(B6=0,"",D6/B6)'
+    ws["E6"].fill = FORMULA_FILL
+    ws["E6"].number_format = PERCENT
+    ws["A8"] = "KPI"
+    ws["B8"] = "Value"
+    for cell in ("A8", "B8"):
+        ws[cell].fill = HEADER_FILL
+        ws[cell].font = HEADER_FONT
+    kpi_rows = [
+        ("Revenue (period)", "=B6", MONEY),
+        ("Profit (period)", "=D6", MONEY),
+        ("Profit margin", "=E6", PERCENT),
+        ("Cash & bank (latest month)", "=G4", MONEY),
+        ("Receivables (latest month)", "=H4", MONEY),
+        ("Payables (latest month)", "=I4", MONEY),
+        ("Current ratio (from Ratios sheet)", "=Ratios!B15", '0.00'),
+        ("Debt-equity (from Ratios sheet)", "=Ratios!B17", '0.00'),
+        ("Return on equity (from Ratios sheet)", "=Ratios!B20", PERCENT),
+    ]
+    for row, (label, formula, fmt) in enumerate(kpi_rows, start=9):
+        ws.cell(row=row, column=1, value=label)
+        cell = ws.cell(row=row, column=2, value=formula)
+        cell.fill = FORMULA_FILL
+        cell.font = Font(bold=True)
+        cell.number_format = fmt
+    ws.conditional_formatting.add(
+        "D2:D4", CellIsRule(operator="lessThan", formula=["0"],
+                            fill=PatternFill("solid", fgColor="F8CBAD")))
+    try:
+        from openpyxl.chart import BarChart, Reference
+        chart = BarChart()
+        chart.type = "col"
+        chart.title = "Monthly revenue vs expenses"
+        chart.y_axis.title = "Amount"
+        chart.x_axis.title = "Month"
+        data = Reference(ws, min_col=2, max_col=3, min_row=1, max_row=4)
+        categories = Reference(ws, min_col=1, min_row=2, max_row=4)
+        chart.add_data(data, titles_from_data=True)
+        chart.set_categories(categories)
+        chart.height, chart.width = 7.5, 14
+        ws.add_chart(chart, "A19")
+    except Exception:
+        pass
+
 
     for sheet in wb.worksheets[1:]:
         sheet.sheet_properties.tabColor = "548235"
