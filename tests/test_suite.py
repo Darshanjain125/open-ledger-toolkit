@@ -436,3 +436,96 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
         self.assertEqual(len(result["matched"]), 1)
         self.assertEqual(len(result["suggested"]), 1)
         self.assertEqual(len(result["unmatched_bank"]), 1)
+
+
+class StandardsTests(unittest.TestCase):
+    def test_registry_covers_all_ind_as(self):
+        from open_ledger.standards import registry, standard
+        rows = registry()
+        self.assertEqual(len(rows), 40)
+        numbers = {r["ind_as"] for r in rows}
+        for expected in ("2", "7", "12", "16", "109", "110", "115",
+                         "116", "117", "118"):
+            self.assertIn(expected, numbers)
+        self.assertIn("2027", standard("118")["key_difference"])
+
+    def test_lease_116(self):
+        from open_ledger.standards import lease_schedule_116
+        result = lease_schedule_116(D("100000"), 3, D("10"))
+        # PV of 3 annual payments of 100,000 at 10% in arrears.
+        self.assertEqual(result["initial_liability"], D("248685.20"))
+        self.assertEqual(
+            result["schedule"][-1]["closing_liability"], D("0.00"))
+
+    def test_revenue_115_and_deferred_tax_12(self):
+        from open_ledger.standards import (
+            deferred_tax_12, revenue_allocation_115)
+        allocation = revenue_allocation_115(D("90000"), [
+            {"name": "Equipment", "standalone_price": "80000"},
+            {"name": "Service", "standalone_price": "20000"},
+        ])
+        self.assertEqual(allocation["allocations"][0]["allocated"],
+                         D("72000.00"))
+        tax = deferred_tax_12([
+            {"item": "PPE", "carrying_amount": "500000",
+             "tax_base": "400000", "type": "asset"},
+            {"item": "Provision", "carrying_amount": "100000",
+             "tax_base": "0", "type": "liability"},
+        ], D("25"))
+        self.assertEqual(tax["deferred_tax_liabilities"], D("25000.00"))
+        self.assertEqual(tax["deferred_tax_assets"], D("25000.00"))
+
+    def test_framework_toggle_bridge(self):
+        from open_ledger.standards import ConversionAdjustment, convert_books
+        chart = ChartOfAccounts([
+            Account("1001", "Cash and bank", "asset",
+                    "Cash and cash equivalents"),
+            Account("1101", "Trade receivables", "asset",
+                    "Trade receivables"),
+            Account("2001", "Share capital", "equity", "Share capital"),
+            Account("3001", "Revenue", "revenue", "Revenue"),
+            Account("3101", "Expenses", "expense", "Other expenses"),
+        ])
+        entries = [
+            JournalEntry("1", date(2026, 4, 1), [
+                JournalLine("1001", debit=D("700000")),
+                JournalLine("2001", credit=D("700000")),
+            ]),
+            JournalEntry("2", date(2026, 4, 20), [
+                JournalLine("1101", debit=D("500000")),
+                JournalLine("3001", credit=D("500000")),
+            ]),
+            JournalEntry("3", date(2026, 4, 25), [
+                JournalLine("3101", debit=D("400000")),
+                JournalLine("1001", credit=D("400000")),
+            ]),
+        ]
+        result = convert_books(chart, entries, [
+            ConversionAdjustment("ECL", "Ind AS 109", "3101",
+                                 debit=D("5000")),
+            ConversionAdjustment("ECL", "Ind AS 109", "1101",
+                                 credit=D("5000")),
+        ])
+        self.assertEqual(result["indian-gaap"]["profit"], D("100000.00"))
+        self.assertEqual(result["ind-as"]["profit"], D("95000.00"))
+        self.assertEqual(
+            result["profit_bridge"]["adjustments_by_standard"]["Ind AS 109"],
+            D("-5000.00"))
+        self.assertTrue(result["ind-as"]["balanced"])
+
+
+class RatioLibraryTests(unittest.TestCase):
+    def test_full_ratio_pack(self):
+        from open_ledger.ratios import compute_ratios
+        ratios = compute_ratios({
+            "revenue": "1000000", "net_profit": "150000",
+            "current_assets": "500000", "current_liabilities": "250000",
+            "inventory": "200000", "cost_of_goods_sold": "600000",
+            "total_equity": "900000", "total_debt": "600000",
+            "shares_outstanding": "10000", "market_price": "320",
+        })
+        self.assertEqual(len(ratios), 48)
+        self.assertEqual(ratios["current_ratio"]["value"], D("2.0000"))
+        self.assertTrue(ratios["current_ratio"]["schedule_iii_mandated"])
+        self.assertEqual(ratios["eps"]["value"], D("15.0000"))
+        self.assertIsNone(ratios["interest_coverage_ratio"]["value"])
