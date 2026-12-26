@@ -18,7 +18,7 @@ python -m open_ledger statements examples/chart_of_accounts.csv examples/journal
 | `open_ledger/finance.py` | Loan EMI amortisation, NPV, IRR, CAGR, payback, ratio analysis, working-capital cycle, break-even, budget variance, FX revaluation, indirect cash-flow builder |
 | `open_ledger/consolidation.py` | Entity trial-balance aggregation, intercompany differences, elimination journals, NCI, goodwill |
 | `tools/` | Trial-balance validator and two-list reconciler CLIs |
-| `templates/` + `power-query/` | Excel-ready templates and reusable Power Query functions |
+| `templates/` + `power-query/` | Excel-ready templates, reusable Power Query functions, and `Open_Ledger_Toolkit_Workbook.xlsx` — an 11-sheet workbook with live formulas, validation, and conditional formatting (yellow = input, blue = formula) |
 
 26 unit tests cover the suite: `python -m unittest discover -s tests`
 
@@ -97,7 +97,7 @@ Financial reporting quality usually fails at the boring layer: unmapped accounts
 
 - [x] Reconciliation matching on amount + reference with unmatched reporting (v0.2.0)
 - [x] Full accounting suite: ledger, statements, GST ITC vs. GSTR-2B, ageing/ECL, depreciation, inventory, consolidation, analysis (v1.0.0)
-- [ ] Excel workbook versions of templates with data validation and conditional formatting
+- [x] Excel workbook with data validation, conditional formatting, and live formulas (v1.1.0)
 - [ ] Schedule III Division I and Division III mapping starters
 - [ ] Multi-currency ledger with period-end revaluation journals
 - [ ] HTML/PDF reporting pack generator

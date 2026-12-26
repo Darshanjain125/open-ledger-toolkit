@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 - 2026-12-26
+
+- Excel workbook: `templates/Open_Ledger_Toolkit_Workbook.xlsx` — 11 sheets (README, chart of accounts, journal with balance check, trial balance with difference check, bank reconciliation, ageing/ECL with live bucket and provision formulas, fixed assets, GST ITC status, budget vs. actual, loan EMI, ratios), pale-yellow inputs / pale-blue formulas, data validation, conditional formatting, filters, frozen panes, print setup
+- Reproducible builder: `tools/build_workbook.py` (openpyxl); all workbook formulas verified by recalculation
+
 ## 1.0.0 - 2026-12-25
 
 The full accounting suite.
