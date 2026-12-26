@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 - 2026-12-26
+
+Reporting pack and dashboards.
+
+- New `open_ledger/reporting.py`: monthly MIS (revenue/expenses/profit/margin/growth by month), cash-flow summary (operating/investing/financing from cash/bank entries), KPI pack (margin, current ratio, debt/equity, ROE, ROA, cash, receivables, payables), and a self-contained HTML dashboard (KPI cards, bar chart, statements, trial balance — no scripts, works offline)
+- CLI: `python -m open_ledger report CHART JOURNAL --company NAME --out dashboard.html`; worked example at `examples/dashboard.html`
+- Excel workbook gains an `MIS_Dashboard` sheet: monthly MIS table, KPI block linked to Ratios, revenue-vs-expenses chart (12 sheets total)
+- `ROADMAP.md`: tiered plan toward full statements, subledgers, and a local web UI; `docs/reporting-guide.md`
+- 29 unit tests total, all passing
+
 ## 1.1.0 - 2026-12-26
 
 - Excel workbook: `templates/Open_Ledger_Toolkit_Workbook.xlsx` — 11 sheets (README, chart of accounts, journal with balance check, trial balance with difference check, bank reconciliation, ageing/ECL with live bucket and provision formulas, fixed assets, GST ITC status, budget vs. actual, loan EMI, ratios), pale-yellow inputs / pale-blue formulas, data validation, conditional formatting, filters, frozen panes, print setup
