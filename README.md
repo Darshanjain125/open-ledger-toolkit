@@ -24,12 +24,13 @@ python -m open_ledger statements examples/chart_of_accounts.csv examples/journal
 | `open_ledger/ratios.py` | 48-ratio library across liquidity, solvency, coverage, profitability, efficiency, cash flow and market, Schedule III ratios flagged |
 | `open_ledger/subledger.py` | Customer/vendor master, sales/purchase invoice registers, payment allocation, ageing, printable GST revenue invoices |
 | `open_ledger/ocr.py` | Vendor-invoice OCR capture (LightOnOCR-2 / Tesseract / text), field extraction, duplicate blocking, review flags, auto journal drafting |
-| `open_ledger/web.py` + `store.py` | Local-network web UI with framework toggle switch; JSON data store |
+| `open_ledger/schedule3.py` | Full Schedule III pack for any period: balance sheet, P&L, cash flow, changes in equity, and notes with comparatives and drill-down |
+| `open_ledger/web.py` + `static/` + `store.py` | Local-network web UI: voucher entry, document types, invoices, printable statements; JSON data store |
 | `open_ledger/compliance.py` | Payroll register/payslips, GSTR-1 & GSTR-3B workings, TDS register with due dates, compliance calendar |
 | `tools/` | Trial-balance validator and two-list reconciler CLIs |
 | `templates/` + `power-query/` | Excel-ready templates, reusable Power Query functions, and `Open_Ledger_Toolkit_Workbook.xlsx` — an 11-sheet workbook with live formulas, validation, and conditional formatting (yellow = input, blue = formula) |
 
-53 unit tests cover the suite: `python -m unittest discover -s tests`
+71 unit tests cover the suite: `python -m unittest discover -s tests`
 
 Generate a management dashboard from the example books:
 

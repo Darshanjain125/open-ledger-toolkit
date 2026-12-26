@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Voucher entry, document types, a full Schedule III pack, and a new web UI.
+
+- Web UI rebuilt (`open_ledger/static/`), side-menu layout inspired by the MIT-licensed Harbor dashboard; light/dark, phone layout, A4 print styles on every report
+- Vouchers: post, view, print and reverse; document type maintenance (number series, posting rules, compulsory reference, active flag); chart of accounts maintenance
+- Purchase invoices, and receipts/payments against invoices; reversing them re-opens or cancels the invoice
+- New `open_ledger/schedule3.py`: balance sheet, P&L, changes in equity, cash flow and notes with comparatives for any period; separate Division I and II layouts; MSME payables, receivable/payable ageing, asset movement, EPS and ratio notes; drill-down from note to ledger to voucher
+- Payroll posting, payslip printing, TDS challan recording, ageing and ledger reports in the web UI
+- Fixed: `money("Rs. 500")` returned 0.50; `1e5` is now rejected
+- Fixed: income and expenses of earlier years were included in the current year in the web UI
+- Fixed: buying property, plant and equipment was classed as operating cash flow; accounts named "bank ..." such as bank charges and bank loans counted as cash
+- Fixed: exceptional items were shown but not deducted from profit
+- Fixed: trade payables KPI included GST, PF and salary payable
+- Fixed: OCR invoices with IGST were split into CGST/SGST; rounding the GST rate could change the invoice total
+- Security: the server refuses requests made by other web sites; data file is written atomically
+
 ## 1.6.1 - 2026-12-26
 
 Bug fixes.

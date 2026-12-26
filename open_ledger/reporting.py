@@ -17,15 +17,75 @@ import html
 from collections import defaultdict
 from decimal import Decimal
 
-from .core import ZERO, ChartOfAccounts, GeneralLedger, JournalEntry, format_money, money
+from .core import (ZERO, Account, ChartOfAccounts, GeneralLedger, JournalEntry,
+                   format_money, money)
+from .statements import account_line
 
 CASH_KEYWORDS = ("cash", "bank")
+CASH_LINE = "Financial assets — cash and cash equivalents"
 
 
 def _is_cash_account(chart: ChartOfAccounts, code: str) -> bool:
+    """Cash and cash equivalents: an asset grouped as such, or named
+    cash/bank inside a general current-assets group. Bank charges, bank
+    loans and long-term deposits are not cash."""
     account = chart.get(code)
-    name = account.name.lower()
-    return any(word in name for word in CASH_KEYWORDS)
+    if account.account_type != "asset":
+        return False
+    line = account_line(account)
+    return line == CASH_LINE or (
+        line in ("Other current assets", None)
+        and any(word in account.name.lower() for word in CASH_KEYWORDS))
+
+
+FINANCING_LINES = {
+    "Equity share capital", "Other equity", "Finance costs",
+    "Financial liabilities — borrowings (non-current)",
+    "Financial liabilities — borrowings (current)",
+    "Lease liabilities (non-current)", "Lease liabilities (current)"}
+INVESTING_LINES = {
+    "Property, plant and equipment", "Right-of-use assets",
+    "Capital work-in-progress", "Investment property", "Goodwill",
+    "Intangible assets", "Financial assets — investments",
+    "Financial assets — loans", "Other non-current assets",
+    "Financial assets — investments (current)",
+    "Financial assets — loans (current)",
+    "Financial assets — bank balances other than cash"}
+
+
+def cash_flow_category(account: Account) -> str:
+    """Ind AS 7 / AS 3 activity for the non-cash side of a cash entry."""
+    line = account_line(account)
+    if line in FINANCING_LINES or account.account_type == "equity":
+        return "financing"
+    if line in INVESTING_LINES:
+        return "investing"
+    return "operating"
+
+
+def cash_movements(chart: ChartOfAccounts,
+                   entries: list[JournalEntry]) -> list[dict]:
+    """Every cash movement split by the accounts on its other side, so a
+    mixed entry (loan principal plus interest) lands in the right places
+    and the items always add up to the change in cash."""
+    items = []
+    for entry in sorted(entries, key=lambda e: e.entry_date):
+        if not any(_is_cash_account(chart, line.account_code)
+                   for line in entry.lines):
+            continue
+        for line in entry.lines:
+            if _is_cash_account(chart, line.account_code):
+                continue
+            account = chart.get(line.account_code)
+            items.append({
+                "date": entry.entry_date.isoformat(),
+                "entry_id": entry.entry_id,
+                "narration": line.narration or entry.narration,
+                "category": cash_flow_category(account),
+                "account": account,
+                "amount": line.credit - line.debit,
+            })
+    return items
 
 
 def monthly_profit_and_loss(
@@ -83,47 +143,14 @@ def cash_flow_summary(
     entries: list[JournalEntry],
     opening_cash: Decimal = ZERO,
 ) -> dict:
-    """Direct-method style summary from entries touching cash/bank.
-
-    Classification by counterparty account type:
-    revenue/expense/receivables/payables -> operating,
-    non-current asset purchases -> investing,
-    equity/borrowings -> financing.
-    """
+    """Direct-method summary of entries touching cash/bank, classified by
+    the Schedule III line of the accounts on the other side."""
     flows = {"operating": ZERO, "investing": ZERO, "financing": ZERO}
     detail: list[dict] = []
-    for entry in sorted(entries, key=lambda e: e.entry_date):
-        cash_movement = sum(
-            (line.debit - line.credit for line in entry.lines
-             if _is_cash_account(chart, line.account_code)),
-            ZERO,
-        )
-        if cash_movement == 0:
-            continue
-        counterparty_types = {
-            chart.get(line.account_code).account_type
-            for line in entry.lines
-            if not _is_cash_account(chart, line.account_code)
-        }
-        groups = " ".join(
-            chart.get(line.account_code).reporting_group.lower()
-            for line in entry.lines
-            if not _is_cash_account(chart, line.account_code)
-        )
-        if "equity" in counterparty_types or "borrowing" in groups:
-            category = "financing"
-        elif "non-current" in groups:
-            category = "investing"
-        else:
-            category = "operating"
-        flows[category] += cash_movement
-        detail.append({
-            "date": entry.entry_date.isoformat(),
-            "entry_id": entry.entry_id,
-            "narration": entry.narration,
-            "category": category,
-            "amount": cash_movement,
-        })
+    for item in cash_movements(chart, entries):
+        flows[item["category"]] += item["amount"]
+        detail.append({key: value for key, value in item.items()
+                       if key != "account"})
     net = sum(flows.values(), ZERO)
     return {
         "operating": flows["operating"],
@@ -165,12 +192,17 @@ def kpi_pack(ledger: GeneralLedger, monthly: list[dict]) -> dict:
     )
     receivables = sum(
         (ledger.balance(account.code) for account in ledger.chart
-         if "receivable" in account.name.lower()),
+         if account.account_type == "asset"
+         and ("trade receivable" in account.name.lower()
+              or account_line(account)
+              == "Financial assets — trade receivables")),
         ZERO,
     )
     payables = -sum(
         (ledger.balance(account.code) for account in ledger.chart
-         if "payable" in account.name.lower()),
+         if account.account_type == "liability"
+         and ("trade payable" in account.name.lower()
+              or "trade payables" in (account_line(account) or "").lower())),
         ZERO,
     )
 

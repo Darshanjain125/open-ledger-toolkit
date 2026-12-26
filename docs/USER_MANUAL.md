@@ -103,9 +103,23 @@ python -m open_ledger serve
 
 Then open your browser and go to **http://127.0.0.1:8765/**
 
-You will see the dashboard with tabs: Dashboard, Customers & Vendors,
-Invoices, Vendor Invoice OCR, Statements, Ratios — and the
-**Indian GAAP ⇄ Ind AS toggle switch** at the top right.
+You will see the dashboard. The blue menu on the left has every screen:
+
+| Menu group | What is there |
+|---|---|
+| Transactions | New voucher, Day book, Invoices, Vendor invoice OCR |
+| Masters | Chart of accounts, Customers & vendors, Document types |
+| Financial statements | Balance sheet, Profit & loss, Cash flow, Changes in equity, Notes to accounts, Print full set |
+| Reports | Trial balance, Account ledger, Ageing, Ratios |
+| Compliance | Payroll, GST workings, TDS, Due dates |
+| System | Settings (company name, address, CIN, number of shares) |
+
+At the top, choose the **financial year** (or your own From and To
+dates). Every report follows it. The **Indian GAAP / Ind AS** switch is
+at the top right, next to the light/dark button.
+
+**First time?** Open **Settings** and enter your company name, address,
+GSTIN and state code. Then enter opening balances (Section 3A).
 
 To stop the web page later, go back to the black window and press
 **Ctrl + C**.
@@ -134,6 +148,54 @@ where you started the application. **Back up this file regularly**
 
 ---
 
+## 3A. Passing entries (vouchers)
+
+1. Click **+ New voucher** (top right).
+2. Choose the **document type**: Journal, Payment, Receipt, Contra,
+   Credit note, Debit note, or Opening balances.
+3. Enter the date and, if you have one, a reference (cheque or UTR number).
+4. On each line type an account code or name, pick it from the list, and
+   enter a debit **or** a credit. Use **+ Add line** for more lines.
+5. When the total shows **Balanced** in green, click **Post voucher**.
+
+The voucher opens with its number, ready to print. All vouchers are in
+the **Day book**.
+
+**Made a mistake?** Posted vouchers cannot be edited or deleted, so that
+the record stays honest. Open the voucher, click **Reverse**, then post
+the correct one. Reversing an invoice cancels it. Reversing a payment
+re-opens its invoice.
+
+**Opening balances:** use the **OB** type and date it the day *before* your
+first year starts (for example 31-03-2026). Otherwise the cash flow
+statement treats opening cash as money received during the year.
+
+### Document types
+
+**Document types** (under Masters) controls the vouchers you can post. For
+each type you set a short code, a name, the number prefix, the next
+number, whether a reference is compulsory, and the posting rule:
+
+| Rule | Meaning |
+|---|---|
+| journal | Any accounts |
+| payment | Must credit a cash or bank account |
+| receipt | Must debit a cash or bank account |
+| contra | Cash and bank accounts only |
+
+A type that already has vouchers cannot be deleted; untick **Active**
+instead. Sales invoice, purchase invoice, payroll and reversal are
+numbered by the system.
+
+### Chart of accounts
+
+Click **+ Add account**, give it a code and name, and choose its type and
+its **Schedule III line**. That line decides where the account appears in
+the financial statements. Put every bank account under *cash and cash
+equivalents*, or it will not count as cash.
+
+---
+
 ## 4. Customers and vendors (master list / subledger)
 
 In the web page, open **Customers & Vendors**:
@@ -141,6 +203,8 @@ In the web page, open **Customers & Vendors**:
 1. Type the name, choose Customer / Vendor / Both, enter GSTIN if available
    (the system checks the format and picks the state automatically),
    email, and credit days.
+   Tick **Micro or small enterprise** for MSME vendors: Schedule III shows
+   what you owe them separately.
 2. Click **Add**. The party gets an ID like `CUS-0001` or `VEN-0001`.
 3. The table shows each party's outstanding balance — this is your
    subledger, the detail behind trade receivables/payables.
@@ -148,17 +212,17 @@ In the web page, open **Customers & Vendors**:
 Tips:
 - GSTIN must be exactly 15 characters in the standard format; a wrong
   GSTIN is rejected with a clear message.
-- Credit limits can be set in the data file / via the library; sales
-  invoices that would breach the limit are blocked.
+- Set a credit limit to block sales invoices that would go over it.
 
 ---
 
-## 5. Creating a revenue (sales) invoice
+## 5. Sales and purchase invoices
 
 In the web page, open **Invoices**:
 
-1. Select the customer, type the description, quantity, rate, and GST %.
-2. Click **Create invoice**. The system:
+1. Click **+ Sales invoice**. Select the customer, date and income
+   account, then type the description, quantity, rate, and GST %.
+2. Click **Create and post**. The system:
    - assigns the next invoice number (INV-0001, INV-0002, …),
    - calculates CGST+SGST (same state) or IGST (different state)
      automatically from the customer's state,
@@ -168,6 +232,11 @@ In the web page, open **Invoices**:
    - updates the dashboard and outstanding balances.
 3. Click **Print** next to the invoice to open a printable GST tax
    invoice; use the browser's Print → Save as PDF to send it.
+4. For a vendor's bill click **+ Purchase invoice** and enter the vendor's
+   own invoice number. Choose the expense or asset account it belongs to.
+5. When money moves, click **Receive** or **Pay** next to the invoice. This
+   posts the receipt or payment voucher and reduces the outstanding
+   amount. It only records the entry; it does not move any money.
 
 ---
 
@@ -242,9 +311,33 @@ registered in the system; see `docs/ind-as-guide.md` or run
 
 ## 8. Statements, MIS, dashboard, and ratios
 
-From the web page: **Dashboard** (KPIs and outstanding), **Statements**
-(Schedule III balance sheet and P&L), **Ratios** (48 ratios; ★ marks
-Schedule III mandated ratios).
+From the web page, under **Financial statements**:
+
+- **Balance sheet** and **Profit & loss** in Schedule III format with last
+  year's figures: Division II for Ind AS, Division I for Indian GAAP.
+- **Cash flow** by the indirect method. Click a line in investing or
+  financing, or the operating total, to see the cash entries behind it.
+- **Changes in equity**.
+- **Notes to accounts**. Every line has a numbered note.
+- **Print full set** prints all of them together.
+
+**Seeing the detail behind a figure:** click the note number → click the
+account → click the voucher.
+
+**Printing:** every report has **Print / Save as PDF**. In the window that
+opens, choose your printer or "Save as PDF" (A4). You can show amounts in
+₹, thousands, lakhs or crores.
+
+**Notes you must write yourself:** company information, accounting
+policies, contingent liabilities, related parties and other statutory
+information say "To be completed by the company" until you click
+**Add text**. The figures are automatic; these words are not. Have your
+Chartered Accountant review the statements before you sign or file them.
+
+**Earnings per share** appears after you enter the number of shares in
+**Settings**.
+
+**Ratios** shows 48 ratios; ★ marks those Schedule III requires.
 
 From the command prompt (using your own chart/journal CSV files — formats
 are in the `templates/` and `examples/` folders):
@@ -265,13 +358,15 @@ MIS chart, statements, and cash flow that you can email to management.
 
 ## 8A. Payroll, GST workings, and TDS tracking
 
-Open the **Payroll · GST · TDS** tab in the web page.
+Open **Payroll**, **GST workings**, **TDS** or **Due dates** under
+Compliance in the web page.
 
 **Payroll:** add each employee with monthly gross salary and monthly TDS.
 The register calculates PF (12% of basic, wage ceiling applied), ESI
 (0.75% employee / 3.25% employer, only up to the wage ceiling),
 professional tax, net pay, and cost to company. Payslips can be
-generated per employee; the payroll journal balances automatically.
+printed per employee. **Post payroll journal** passes the month's entry;
+a month can be posted only once unless you reverse it.
 
 **GST workings:** from your sales and purchase invoices the system
 prepares a GSTR-1 summary (B2B vs B2C, rate-wise) and a GSTR-3B summary
@@ -285,7 +380,9 @@ python -m open_ledger gst-summary --month 2026-12
 **TDS tracking:** record each deduction (deductee, PAN, section like
 194C/194J, amount paid). The system applies the section's default rate,
 shows the challan due date (7th of next month; 30 April for March),
-and flags overdue deposits. Quarterly return due dates are in the
+and flags overdue deposits. After paying, click **Mark deposited** and
+enter the challan number. This is a register only: pass the accounting
+entry as a voucher. Quarterly return due dates are in the
 compliance calendar:
 
 ```
@@ -356,6 +453,12 @@ Ind AS conversion adjustments if applicable; archive the data file.
 | OCR says dependencies missing | Run `pip install "open-ledger-toolkit[ocr]"` for LightOnOCR-2, or install Tesseract (Section 6). |
 | OCR capture flagged for review | Amounts did not reconcile or fields were missing. Nothing has been saved. Check the figures against the invoice, then click **Post after review** in the web page, or repeat the command with `--post` (Section 6). This is the system protecting your books. |
 | Duplicate invoice blocked | The same invoice number already exists for that vendor — almost always a double upload. Check the Invoices tab. |
+| **Post voucher** stays grey | Debits and credits are not equal, or an amount has letters in it. The line under the table shows the difference. |
+| "is not an account" | Pick the account from the list that drops down, or add it under **Chart of accounts**. |
+| "A payment must credit a cash or bank account" | You chose a payment type but no cash/bank account is on the credit side. Use a Journal voucher, or put the bank account under *cash and cash equivalents*. |
+| Balance sheet looks empty | Check the financial year at the top of the page. |
+| Yellow box: groups have no Schedule III line | Open **Chart of accounts**, click **Edit** on those accounts, and choose a line. |
+| Page looks old after an update | Stop the program (Ctrl + C), start it again, and refresh the browser. |
 | Journal does not balance | Debits must equal credits for every entry; the error message names the entry. |
 | I changed framework and numbers look same | The toggle changes presentation; numeric differences come from conversion adjustments (Section 7). |
 | Data file corrupted / lost | Restore your backup copy of `open_ledger_data.json`. This is why backups matter. |
@@ -379,6 +482,16 @@ exact error message and what you typed. Never attach real company data.
 
 ## 14. What's new (manual updated every release)
 
+- **Unreleased** — New web page design with a side menu. You can now pass
+  entries (vouchers), reverse them, and maintain document types and the
+  chart of accounts. Purchase invoices, receipts and payments. Schedule III
+  statements with last year's figures, cash flow, changes in equity and
+  notes to accounts; click through from any figure to its voucher, and
+  print everything. Fixed: amounts typed as "Rs. 500" were read as 0.50;
+  profit of earlier years was mixed into the current year; buying
+  equipment was shown under operating cash flow; bank charges and bank
+  loans were counted as cash; IGST on scanned invoices was treated as
+  CGST and SGST.
 - **1.6.1** — Fixes. Flagged OCR invoices can now be posted after
   review, from the web page or with `--post`; until then nothing is saved.
   If version 1.6.0 left one stuck, capture it again and post it. Deferred

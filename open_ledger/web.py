@@ -4,7 +4,8 @@
     python -m open_ledger serve --lan           # whole local network
     python -m open_ledger serve --lan --token SECRET
 
-Zero dependencies (standard-library HTTP server). Data lives in a
+Zero dependencies (standard-library HTTP server). The pages live in
+static/; this module is the JSON API behind them. Data lives in a
 local JSON store. Binding to the LAN exposes your books to everyone on
 that network — use --token and a trusted network only.
 """
@@ -13,327 +14,593 @@ from __future__ import annotations
 
 import json
 import secrets
+import threading
 from datetime import date
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .compliance import (Employee, TdsDeduction, compliance_calendar,
-                         gstr1_summary, gstr3b_summary, payroll_register,
+from .compliance import (TDS_SECTIONS, Employee, TdsDeduction,
+                         compliance_calendar, compute_payslip,
+                         gstr1_summary, gstr3b_summary, payroll_journal,
+                         payroll_register, render_payslip_html,
                          tds_register)
-from .core import GeneralLedger, format_money, money
+from .core import ZERO, JournalLine, format_money, money
 from .ocr import capture_and_post, extract_text
-from .ratios import compute_ratios
-from .reporting import mis_pack
-from .statements import financial_statements, render_statements_text
-from .store import Store
+from .reporting import _is_cash_account, monthly_profit_and_loss
+from .schedule3 import (TEXT_NOTES, build_pack, financial_year,
+                        period_ledger, schedule_iii_ageing)
+from .statements import (ASSET_LINES, BALANCE_SHEET_SECTIONS, INCOME_LINES,
+                         PL_LINES)
+from .store import DOCUMENT_CATEGORIES, Store
 from .subledger import InvoiceLine, render_sales_invoice_html
 
-PAGE = """<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open Ledger — Local Suite</title>
-<style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1a2332}
-header{background:#1f3864;color:#fff;padding:16px 24px;display:flex;
-justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-header h1{font-size:20px;margin:0}
-.toggle{display:flex;align-items:center;gap:10px;font-size:14px}
-.switch{position:relative;width:56px;height:30px;background:#5a6a82;
-border-radius:15px;cursor:pointer;transition:.2s}
-.switch.on{background:#2e7d4f}
-.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;
-height:24px;background:#fff;border-radius:50%;transition:.2s}
-.switch.on::after{left:29px}
-nav{display:flex;gap:8px;padding:14px 24px 0;flex-wrap:wrap}
-nav button{border:0;background:#dde5f0;padding:9px 16px;border-radius:20px;
-cursor:pointer;font-size:14px}
-nav button.active{background:#1f3864;color:#fff}
-main{max-width:1050px;margin:0 auto;padding:20px}
-.card{background:#fff;border-radius:12px;padding:20px;margin-bottom:16px;
-box-shadow:0 1px 4px rgba(31,56,100,.10)}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
-.kpi{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(31,56,100,.10)}
-.kpi .label{font-size:12px;text-transform:uppercase;color:#5a6a82}
-.kpi .value{font-size:22px;font-weight:700;color:#1f3864;margin-top:5px}
-table{width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;
-border-bottom:1px solid #e4eaf2;font-size:14px}
-input,select,textarea{padding:9px;border:1px solid #c4cfdd;border-radius:8px;
-margin:4px 4px 4px 0;font-size:14px}
-button.primary{background:#2e7d4f;color:#fff;border:0;padding:10px 18px;
-border-radius:8px;cursor:pointer;font-size:14px}
-pre{background:#0f1c30;color:#dce8f7;padding:16px;border-radius:10px;overflow:auto}
-.msg{padding:10px 14px;border-radius:8px;margin:10px 0;display:none}
-.msg.ok{background:#e2f2e7}.msg.err{background:#fbe4e4}
-</style></head><body>
-<header><h1>Open Ledger — <span id="company">…</span></h1>
-<div class="toggle"><span>Indian GAAP</span>
-<div id="frameworkSwitch" class="switch on" title="Framework toggle"></div>
-<span>Ind AS</span></div></header>
-<nav>
-<button data-tab="dashboard" class="active">Dashboard</button>
-<button data-tab="parties">Customers &amp; Vendors</button>
-<button data-tab="invoices">Invoices</button>
-<button data-tab="ocr">Vendor Invoice OCR</button>
-<button data-tab="statements">Statements</button>
-<button data-tab="ratios">Ratios</button>
-<button data-tab="compliance">Payroll · GST · TDS</button>
-</nav>
-<main><div id="msg" class="msg"></div><section id="view"></section></main>
-<script>
-const token = new URLSearchParams(location.search).get("token") || "";
-async function api(path, options={}) {
-  const sep = path.includes("?") ? "&" : "?";
-  const res = await fetch(path + (token ? sep + "token=" + token : ""), {
-    headers: {"Content-Type": "application/json"}, ...options});
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || res.statusText);
-  return data;
+STATIC = Path(__file__).with_name("static")
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
-function msg(text, ok=true) {
-  const el = document.getElementById("msg");
-  el.textContent = text; el.className = "msg " + (ok ? "ok" : "err");
-  el.style.display = "block";
-  setTimeout(() => el.style.display = "none", 6000);
-}
-const esc = s => String(s ?? "").replace(/[&<>"]/g,
-  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let framework = "ind-as";
-
-async function refreshHeader() {
-  const s = await api("/api/settings");
-  document.getElementById("company").textContent = s.company_name;
-  framework = s.framework;
-  document.getElementById("frameworkSwitch").classList.toggle(
-    "on", framework === "ind-as");
-}
-document.getElementById("frameworkSwitch").onclick = async () => {
-  framework = framework === "ind-as" ? "indian-gaap" : "ind-as";
-  await api("/api/settings", {method: "POST",
-    body: JSON.stringify({framework})});
-  await refreshHeader();
-  msg("Framework: " + (framework === "ind-as" ? "Ind AS" : "Indian GAAP"));
-  show(currentTab);
-};
-
-const views = {
-  async dashboard(el) {
-    const d = await api("/api/dashboard");
-    el.innerHTML = `<div class="cards">${Object.entries(d.kpis).map(
-      ([k,v]) => `<div class="kpi"><div class="label">${esc(k.replaceAll("_"," "))}</div>
-      <div class="value">${esc(v)}</div></div>`).join("")}</div>
-      <div class="card"><h3>Outstanding</h3>
-      <p>Receivables: <strong>${esc(d.receivables)}</strong> ·
-      Payables: <strong>${esc(d.payables)}</strong></p></div>`;
-  },
-  async parties(el) {
-    const parties = await api("/api/parties");
-    el.innerHTML = `<div class="card"><h3>Add customer / vendor</h3>
-      <input id="pname" placeholder="Name">
-      <select id="ptype"><option>customer</option><option>vendor</option>
-      <option>both</option></select>
-      <input id="pgstin" placeholder="GSTIN (optional)">
-      <input id="pemail" placeholder="Email">
-      <input id="pdays" type="number" value="30" title="Credit days">
-      <button class="primary" onclick="addParty()">Add</button></div>
-      <div class="card"><table><tr><th>ID</th><th>Name</th><th>Type</th>
-      <th>GSTIN</th><th>Outstanding</th></tr>
-      ${parties.map(p => `<tr><td>${esc(p.party_id)}</td><td>${esc(p.name)}</td>
-      <td>${esc(p.party_type)}</td><td>${esc(p.gstin)}</td>
-      <td>${esc(p.outstanding)}</td></tr>`).join("")}</table></div>`;
-  },
-  async invoices(el) {
-    const [invoices, parties] = await Promise.all(
-      [api("/api/invoices"), api("/api/parties")]);
-    const customers = parties.filter(p => p.party_type !== "vendor");
-    el.innerHTML = `<div class="card"><h3>Create revenue (sales) invoice</h3>
-      <select id="customer">${customers.map(p =>
-        `<option value="${esc(p.party_id)}">${esc(p.name)}</option>`).join("")}</select>
-      <input id="idesc" placeholder="Description" value="Professional services">
-      <input id="iqty" type="number" value="1" title="Qty">
-      <input id="irate" type="number" placeholder="Rate">
-      <input id="igst" type="number" value="18" title="GST %">
-      <button class="primary" onclick="createInvoice()">Create invoice</button>
-      </div>
-      <div class="card"><table><tr><th>Number</th><th>Party</th><th>Type</th>
-      <th>Date</th><th>Total</th><th>Outstanding</th><th>Status</th><th></th></tr>
-      ${invoices.map(i => `<tr><td>${esc(i.invoice_number)}</td>
-      <td>${esc(i.party_name)}</td><td>${esc(i.invoice_type)}</td>
-      <td>${esc(i.invoice_date)}</td><td>${esc(i.total)}</td>
-      <td>${esc(i.outstanding)}</td><td>${esc(i.status)}</td>
-      <td>${i.invoice_type === "sales"
-        ? `<a target="_blank" href="/api/invoice-html?id=${esc(i.invoice_id)}${token ? "&token=" + token : ""}">Print</a>` : ""}</td></tr>`).join("")}
-      </table></div>`;
-  },
-  async ocr(el) {
-    el.innerHTML = `<div class="card"><h3>Upload vendor invoice</h3>
-      <p>Image or text file. OCR extracts vendor, GSTIN, invoice number,
-      taxable value and GST, creates the vendor if new, registers the
-      purchase invoice, and drafts the journal. Low-confidence captures
-      are not saved until you review and post them below.</p>
-      <input type="file" id="ocrfile">
-      <select id="engine"><option value="auto">Auto engine</option>
-      <option value="lighton">LightOnOCR-2</option>
-      <option value="tesseract">Tesseract</option></select>
-      <button class="primary" onclick="uploadOcr()">Capture invoice</button>
-      <div id="ocrresult"></div></div>
-      <div class="card"><h3>Review or paste invoice text</h3>
-      <textarea id="ocrtext" rows="8" style="width:96%"></textarea><br>
-      <button class="primary" onclick="pasteOcr()">Capture from text</button>
-      <button onclick="pasteOcr(true)">Post after review</button>
-      <div id="ocrtextresult"></div></div>`;
-  },
-  async statements(el) {
-    const s = await api("/api/statements");
-    el.innerHTML = `<div class="card"><h3>Financial statements
-      (${framework === "ind-as" ? "Ind AS" : "Indian GAAP"})</h3>
-      <pre>${esc(s.text)}</pre></div>`;
-  },
-  async ratios(el) {
-    const ratios = await api("/api/ratios");
-    el.innerHTML = `<div class="card"><table><tr><th>Ratio</th>
-      <th>Category</th><th>Value</th></tr>
-      ${Object.entries(ratios).map(([name, r]) =>
-        `<tr><td>${esc(name.replaceAll("_"," "))}${r.schedule_iii_mandated ? " ★" : ""}</td>
-        <td>${esc(r.category)}</td><td>${r.value ?? "—"}</td></tr>`).join("")}
-      </table><p>★ Schedule III mandated ratio</p></div>`;
-  },
-  async compliance(el) {
-    const month = new Date().toISOString().slice(0, 7);
-    const [payroll, gst, tds] = await Promise.all([
-      api("/api/payroll?month=" + month),
-      api("/api/gst?month=" + month),
-      api("/api/tds")]);
-    el.innerHTML = `
-    <div class="card"><h3>Add employee</h3>
-      <input id="ename" placeholder="Name">
-      <input id="egross" type="number" placeholder="Monthly gross">
-      <input id="etds" type="number" placeholder="Monthly TDS" value="0">
-      <button class="primary" onclick="addEmployee()">Add</button>
-      <h3>Payroll ${month}</h3>
-      <table><tr><th>Employee</th><th>Gross</th><th>PF</th><th>ESI</th>
-      <th>Net pay</th></tr>
-      ${payroll.payslips.map(p => `<tr><td>${esc(p.name)}</td>
-      <td>${esc(p.gross)}</td><td>${esc(p.employee_pf)}</td>
-      <td>${esc(p.employee_esi)}</td><td>${esc(p.net_pay)}</td></tr>`).join("")}
-      </table><p>Total net pay: <strong>${esc(payroll.totals.net_pay)}</strong>
-      · Cost to company: <strong>${esc(payroll.totals.cost_to_company)}</strong></p></div>
-    <div class="card"><h3>GST workings ${month}</h3>
-      <p>GSTR-1: ${gst.gstr1.invoice_count} invoices, taxable
-      <strong>${esc(gst.gstr1.total_taxable)}</strong>, tax
-      <strong>${esc(gst.gstr1.total_tax)}</strong></p>
-      <p>GSTR-3B net cash payable:
-      <strong>${esc(gst.gstr3b.total_cash_payable)}</strong></p></div>
-    <div class="card"><h3>TDS tracking</h3>
-      <input id="tdeductee" placeholder="Deductee">
-      <input id="tpan" placeholder="PAN">
-      <select id="tsection"><option>194C</option><option>194J</option>
-      <option>194I</option><option>194H</option><option>194A</option>
-      <option>194Q</option></select>
-      <input id="tamount" type="number" placeholder="Amount paid">
-      <button class="primary" onclick="addTds()">Record deduction</button>
-      <table><tr><th>Deductee</th><th>Section</th><th>TDS</th>
-      <th>Challan due</th><th>Status</th></tr>
-      ${tds.rows.map(r => `<tr><td>${esc(r.deductee)}</td>
-      <td>${esc(r.section)}</td><td>${esc(r.tds_amount)}</td>
-      <td>${esc(r.challan_due_date)}</td>
-      <td>${r.deposited ? "Deposited" : r.overdue ? "OVERDUE" : "Pending"}</td></tr>`).join("")}
-      </table><p>Pending deposit: <strong>${esc(tds.pending_deposit)}</strong></p></div>`;
-  },
-};
-let currentTab = "dashboard";
-async function show(tab) {
-  currentTab = tab;
-  document.querySelectorAll("nav button").forEach(b =>
-    b.classList.toggle("active", b.dataset.tab === tab));
-  try { await views[tab](document.getElementById("view")); }
-  catch (e) { msg(e.message, false); }
-}
-document.querySelectorAll("nav button").forEach(b =>
-  b.onclick = () => show(b.dataset.tab));
-
-async function addParty() {
-  try {
-    await api("/api/parties", {method: "POST", body: JSON.stringify({
-      name: pname.value, party_type: ptype.value, gstin: pgstin.value,
-      email: pemail.value, credit_days: Number(pdays.value)})});
-    msg("Party added."); show("parties");
-  } catch (e) { msg(e.message, false); }
-}
-async function createInvoice() {
-  try {
-    const inv = await api("/api/invoices/sales", {method: "POST",
-      body: JSON.stringify({party_id: customer.value, lines: [{
-        description: idesc.value, quantity: iqty.value,
-        rate: irate.value, gst_rate_percent: igst.value}]})});
-    msg("Invoice " + inv.invoice_number + " created and posted.");
-    show("invoices");
-  } catch (e) { msg(e.message, false); }
-}
-async function uploadOcr() {
-  const file = document.getElementById("ocrfile").files[0];
-  if (!file) return msg("Choose a file first.", false);
-  const form = new FormData();
-  form.append("file", file);
-  form.append("engine", document.getElementById("engine").value);
-  try {
-    const res = await fetch("/api/ocr" + (token ? "?token=" + token : ""),
-      {method: "POST", body: form});
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    document.getElementById("ocrresult").innerHTML =
-      "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
-    if (!data.journal_posted) ocrtext.value = data.text;
-    msg(data.journal_posted ? "Captured and posted."
-      : "Not saved yet — check the text below, then Post after review.");
-  } catch (e) { msg(e.message, false); }
-}
-async function pasteOcr(post=false) {
-  try {
-    const data = await api("/api/ocr-text", {method: "POST",
-      body: JSON.stringify({text: ocrtext.value, post})});
-    if (data.journal_posted) {
-      msg("Captured and posted.");
-      return show("invoices");
-    }
-    document.getElementById("ocrtextresult").innerHTML =
-      "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
-    msg("Not saved yet — check the details, then Post after review.");
-  } catch (e) { msg(e.message, false); }
-}
-async function addEmployee() {
-  try {
-    await api("/api/employees", {method: "POST", body: JSON.stringify({
-      name: ename.value, monthly_gross: egross.value,
-      monthly_tds: etds.value})});
-    msg("Employee added."); show("compliance");
-  } catch (e) { msg(e.message, false); }
-}
-async function addTds() {
-  try {
-    await api("/api/tds", {method: "POST", body: JSON.stringify({
-      deductee: tdeductee.value, pan: tpan.value,
-      section: tsection.value, amount_paid: tamount.value})});
-    msg("TDS deduction recorded."); show("compliance");
-  } catch (e) { msg(e.message, false); }
-}
-refreshHeader().then(() => show("dashboard"));
-</script></body></html>
-"""
+MAX_BODY = 25 * 1024 * 1024
+LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
+SETTINGS = ("company_name", "company_gstin", "company_state",
+            "company_address", "company_cin", "framework",
+            "shares_outstanding", "face_value")
 
 
-def _ledger(store: Store) -> GeneralLedger:
-    ledger = GeneralLedger(store.chart())
+def _date(text, default: date | None = None) -> date:
+    if not text:
+        if default is None:
+            raise ValueError("Enter a date.")
+        return default
+    try:
+        return date.fromisoformat(str(text))
+    except ValueError:
+        raise ValueError(f"Not a valid date: {text}") from None
+
+
+def _period(query: dict) -> tuple[date, date]:
+    start, end = financial_year(date.today())
+    return (_date(query.get("from", [""])[0], start),
+            _date(query.get("to", [""])[0], end))
+
+
+def _month(query_or_value) -> str:
+    text = query_or_value or date.today().strftime("%Y-%m")
+    _date(f"{text}-01")
+    return text
+
+
+def _pack(store: Store, start: date, end: date) -> dict:
+    settings = store.settings
+
+    def number(key):
+        return Decimal(settings[key]) if settings.get(key) else None
+    return build_pack(
+        store.chart(), store.journal_entries(), start, end,
+        division=2 if settings["framework"] == "ind-as" else 1,
+        subledger=store.subledger(), journal=store.data["journal"],
+        note_texts=store.data["notes"],
+        shares=number("shares_outstanding"),
+        face_value=number("face_value"))
+
+
+def _invoice_dict(subledger, invoice) -> dict:
+    return {**invoice.to_dict(),
+            "party_name": subledger.parties[invoice.party_id].name,
+            "taxable": invoice.taxable_value, "tax": invoice.tax_amount,
+            "total": invoice.total, "outstanding": invoice.outstanding}
+
+
+# --------------------------------------------------------------- GET routes
+
+def get_settings(store, query):
+    return store.settings
+
+
+def get_dashboard(store, query):
+    start, end = _period(query)
     entries = store.journal_entries()
-    if entries:
-        ledger.post_many(entries)
-    return ledger
+    pack = _pack(store, start, end)
+    monthly = monthly_profit_and_loss(
+        store.reporting_chart(),
+        [e for e in entries if start <= e.entry_date <= end])
+    return {
+        **pack["summary"],
+        "months": [{key: row[key] for key in (
+            "month", "revenue", "expenses", "profit")} for row in monthly],
+        "current_ratio": next(r["value"] for r in pack["ratios"]
+                              if r["name"] == "current_ratio"),
+        "operating": pack["cash_flow"]["operating"],
+        "investing": pack["cash_flow"]["investing"],
+        "financing": pack["cash_flow"]["financing"],
+        "balanced": pack["balanced"],
+        "unmapped_groups": pack["unmapped_groups"],
+        "recent": _voucher_list(store, start, end)[:8],
+    }
+
+
+def get_accounts(store, query):
+    used = {line["account_code"] for row in store.data["journal"]
+            for line in row["lines"]}
+    chart = store.chart()
+    ledger = period_ledger(chart, store.journal_entries(), *_period(query))
+    return {
+        "accounts": sorted(({
+            "code": account.code, "name": account.name,
+            "type": account.account_type, "group": account.reporting_group,
+            "is_active": account.is_active, "used": account.code in used,
+            "is_cash": _is_cash_account(chart, account.code),
+            "balance": ledger.balance(account.code),
+        } for account in chart), key=lambda row: row["code"]),
+        "lines": {
+            "asset": [line for line in BALANCE_SHEET_SECTIONS
+                      if line in ASSET_LINES],
+            "liability": [line for line, section
+                          in BALANCE_SHEET_SECTIONS.items()
+                          if section.endswith("liabilities")],
+            "equity": [line for line, section
+                       in BALANCE_SHEET_SECTIONS.items()
+                       if section == "Equity"],
+            "revenue": [line for line in PL_LINES if line in INCOME_LINES]
+            + ["Exceptional items"],
+            "expense": [line for line in PL_LINES
+                        if line not in INCOME_LINES]
+            + ["Other comprehensive income"],
+        }}
+
+
+def get_document_types(store, query):
+    counts: dict[str, int] = {}
+    for row in store.data["journal"]:
+        kind = row.get("voucher_type", "JV")
+        counts[kind] = counts.get(kind, 0) + 1
+    return {"categories": DOCUMENT_CATEGORIES,
+            "types": [{**row, "used": counts.get(row["code"], 0)}
+                      for row in store.data["document_types"]]}
+
+
+def _voucher_list(store, start, end) -> list[dict]:
+    reversed_ids = {row["reversal_of"] for row in store.data["journal"]
+                    if row.get("reversal_of")}
+    rows = [{
+        "entry_id": row["entry_id"], "date": row["date"],
+        "voucher_type": row.get("voucher_type", "JV"),
+        "narration": row.get("narration", ""),
+        "party": next((line["party"] for line in row["lines"]
+                       if line.get("party")), ""),
+        "reference": next((line["reference"] for line in row["lines"]
+                           if line.get("reference")), ""),
+        "amount": sum((money(line["debit"]) for line in row["lines"]), ZERO),
+        "reversed": row["entry_id"] in reversed_ids,
+        "reversal_of": row.get("reversal_of", ""),
+    } for row in store.data["journal"]
+        if start.isoformat() <= row["date"] <= end.isoformat()]
+    # Newest first; same-day vouchers in reverse order of posting.
+    return sorted(reversed(rows), key=lambda row: row["date"], reverse=True)
+
+
+def get_vouchers(store, query):
+    return _voucher_list(store, *_period(query))
+
+
+def get_voucher(store, query):
+    row = store.journal_row(query["id"][0])
+    chart = store.chart()
+    return {
+        **row,
+        "reversed_by": next(
+            (other["entry_id"] for other in store.data["journal"]
+             if other.get("reversal_of") == row["entry_id"]), ""),
+        "type_name": next(
+            (kind["name"] for kind in store.data["document_types"]
+             if kind["code"] == row.get("voucher_type")), "Voucher"),
+        "lines": [{**line,
+                   "account_name": chart.get(line["account_code"]).name}
+                  for line in row["lines"]]}
+
+
+def get_ledger(store, query):
+    start, end = _period(query)
+    chart = store.chart()
+    account = chart.get(query["code"][0])
+    # Income and expense accounts restart each period, like the books.
+    carries = account.account_type in ("asset", "liability", "equity")
+    opening, rows = ZERO, []
+    for entry in sorted(store.journal_entries(),
+                        key=lambda e: (e.entry_date, e.entry_id)):
+        for line in entry.lines:
+            if line.account_code != account.code or entry.entry_date > end:
+                continue
+            if entry.entry_date < start:
+                opening += (line.debit - line.credit) if carries else ZERO
+                continue
+            others = {other.account_code for other in entry.lines
+                      if other.account_code != account.code}
+            rows.append({
+                "date": entry.entry_date, "entry_id": entry.entry_id,
+                "voucher_type": entry.voucher_type,
+                "particulars": ", ".join(
+                    chart.get(code).name
+                    for code in sorted(others)),
+                "narration": line.narration or entry.narration,
+                "party": line.party, "reference": line.reference,
+                "debit": line.debit, "credit": line.credit})
+    balance = opening
+    for row in rows:
+        balance += row["debit"] - row["credit"]
+        row["balance"] = balance
+    return {"code": account.code, "name": account.name,
+            "type": account.account_type, "group": account.reporting_group,
+            "opening": opening, "rows": rows,
+            "debit": sum((row["debit"] for row in rows), ZERO),
+            "credit": sum((row["credit"] for row in rows), ZERO),
+            "closing": balance}
+
+
+def get_trial_balance(store, query):
+    ledger = period_ledger(store.chart(), store.journal_entries(),
+                           *_period(query))
+    debit, credit = ledger.trial_balance_totals()
+    return {"rows": ledger.trial_balance(), "debit": debit,
+            "credit": credit}
+
+
+def get_financials(store, query):
+    return _pack(store, *_period(query))
+
+
+def get_parties(store, query):
+    subledger = store.subledger()
+    return [{**party.to_dict(),
+             "outstanding": subledger.party_outstanding(party.party_id)}
+            for party in subledger.parties.values()]
+
+
+def get_invoices(store, query):
+    subledger = store.subledger()
+    return [_invoice_dict(subledger, invoice)
+            for invoice in reversed(subledger.invoices.values())]
+
+
+def get_ageing(store, query):
+    as_on = _date(query.get("to", [""])[0], date.today())
+    return {kind: schedule_iii_ageing(
+        store.subledger(), store.data["journal"], kind, as_on)
+        for kind in ("sales", "purchase")}
+
+
+def _employees(store) -> list[Employee]:
+    return [Employee(**row) for row in store.data["employees"]]
+
+
+def _payroll_entry_id(store, month: str) -> tuple[str, str]:
+    """(posted entry id or "", id to use for the next posting). A month
+    can be posted again only after its journal is reversed."""
+    base = f"JE-PAYROLL-{month}"
+    reversed_ids = {row.get("reversal_of") for row in store.data["journal"]}
+    posted = [row["entry_id"] for row in store.data["journal"]
+              if row["entry_id"] == base
+              or row["entry_id"].startswith(f"{base}-R")]
+    live = [entry_id for entry_id in posted if entry_id not in reversed_ids]
+    return (live[0] if live else "",
+            f"{base}-R{len(posted)}" if posted else base)
+
+
+def get_payroll(store, query):
+    month = _month(query.get("month", [""])[0])
+    register = payroll_register(_employees(store), month)
+    return {
+        "month": month,
+        "payslips": [{
+            "employee_id": slip.employee.employee_id,
+            "name": slip.employee.name, "gross": slip.gross,
+            "employee_pf": slip.employee_pf,
+            "employee_esi": slip.employee_esi,
+            "professional_tax": slip.professional_tax, "tds": slip.tds,
+            "net_pay": slip.net_pay,
+            "cost_to_company": slip.cost_to_company,
+        } for slip in register["payslips"]],
+        "totals": register["totals"],
+        "posted": _payroll_entry_id(store, month)[0]}
+
+
+def get_gst(store, query):
+    month = _month(query.get("month", [""])[0])
+    subledger = store.subledger()
+    return {"gstr1": gstr1_summary(subledger, month),
+            "gstr3b": gstr3b_summary(subledger, month)}
+
+
+def get_tds(store, query):
+    return {**tds_register([TdsDeduction(**row) for row
+                            in store.data["tds_deductions"]]),
+            "sections": {code: info["description"]
+                         for code, info in TDS_SECTIONS.items()}}
+
+
+def get_calendar(store, query):
+    return compliance_calendar(
+        int(query.get("year", [date.today().year])[0]))
+
+
+def get_invoice_html(store, query) -> str:
+    subledger = store.subledger()
+    invoice = subledger.invoices[query["id"][0]]
+    settings = store.settings
+    return render_sales_invoice_html(
+        invoice, {"name": settings["company_name"],
+                  "gstin": settings.get("company_gstin", ""),
+                  "address": settings.get("company_address", "")},
+        subledger.parties[invoice.party_id])
+
+
+def get_payslip_html(store, query) -> str:
+    month = _month(query.get("month", [""])[0])
+    for employee in _employees(store):
+        if employee.employee_id == query["id"][0]:
+            return render_payslip_html(compute_payslip(employee, month),
+                                       store.settings["company_name"])
+    raise ValueError("Employee not found.")
+
+
+# -------------------------------------------------------------- POST routes
+
+def post_settings(store, payload):
+    changes = {key: str(payload[key]).strip() for key in SETTINGS
+               if key in payload}
+    if changes.get("framework", "ind-as") not in ("ind-as", "indian-gaap"):
+        raise ValueError("Unknown framework.")
+    if "company_name" in changes and not changes["company_name"]:
+        raise ValueError("Company name is required.")
+    for key in ("shares_outstanding", "face_value"):
+        if changes.get(key):
+            value = money(changes[key])
+            if value <= 0:
+                raise ValueError("Shares and face value must be above zero.")
+            changes[key] = str(value)
+    store.settings.update(changes)
+    store.save()
+    return store.settings
+
+
+def post_account(store, payload):
+    if payload.get("is_new") and payload["code"].strip() in store.chart():
+        raise ValueError(f"Account {payload['code']} already exists.")
+    return store.save_account(
+        payload["code"], payload["name"], payload["type"],
+        payload["group"], payload.get("is_active", True))
+
+
+def post_document_type(store, payload):
+    if payload.get("is_new") and any(
+            row["code"] == payload["code"].strip().upper()
+            for row in store.data["document_types"]):
+        raise ValueError(
+            f"Document type {payload['code'].upper()} already exists.")
+    return store.save_document_type(
+        payload["code"], payload["name"], payload["category"],
+        payload["prefix"], payload.get("next_number") or 1,
+        payload.get("reference_required", False),
+        payload.get("is_active", True))
+
+
+def post_document_type_delete(store, payload):
+    store.delete_document_type(payload["code"])
+    return {"deleted": payload["code"]}
+
+
+def post_voucher(store, payload):
+    lines = []
+    for number, row in enumerate(payload["lines"], start=1):
+        debit, credit = money(row.get("debit")), money(row.get("credit"))
+        code = (row.get("account_code") or "").strip()
+        if not (code or debit or credit):
+            continue
+        if not code:
+            raise ValueError(f"Line {number}: choose an account.")
+        try:
+            lines.append(JournalLine(
+                code, debit=debit, credit=credit,
+                narration=(row.get("narration") or "").strip(),
+                cost_centre=(row.get("cost_centre") or "").strip(),
+                party=(row.get("party") or "").strip()))
+        except ValueError as error:
+            raise ValueError(f"Line {number}: {error}") from None
+    entry = store.post_voucher(
+        payload["document_type"], _date(payload.get("date")), lines,
+        narration=payload.get("narration", ""),
+        reference=payload.get("reference", ""))
+    return {"entry_id": entry.entry_id}
+
+
+def post_voucher_reverse(store, payload):
+    entry = store.reverse_voucher(payload["id"], _date(payload.get("date")))
+    return {"entry_id": entry.entry_id}
+
+
+def post_note(store, payload):
+    key = payload["key"]
+    if key not in TEXT_NOTES and key not in (
+            "eps", "ratios", *BALANCE_SHEET_SECTIONS, *PL_LINES):
+        raise ValueError(f"Unknown note: {key}")
+    store.data["notes"][key] = str(payload.get("text", "")).strip()
+    store.save()
+    return {"key": key}
+
+
+def post_party(store, payload):
+    subledger = store.subledger()
+    if not payload["name"].strip():
+        raise ValueError("Name is required.")
+    party = subledger.create_party(
+        payload["name"].strip(), payload.get("party_type", "customer"),
+        gstin=payload.get("gstin", ""), pan=payload.get("pan", ""),
+        email=payload.get("email", ""), address=payload.get("address", ""),
+        state_code=(payload.get("state_code") or "").strip(),
+        credit_days=int(payload.get("credit_days") or 0),
+        credit_limit=money(payload.get("credit_limit")),
+        msme=bool(payload.get("msme")))
+    store.save_subledger(subledger)
+    return party.to_dict()
+
+
+def post_invoice(store, payload):
+    """Sales or purchase invoice with its journal, saved together."""
+    subledger = store.subledger()
+    lines = []
+    for number, row in enumerate(payload["lines"], start=1):
+        line = InvoiceLine(
+            description=(row.get("description") or "").strip(),
+            quantity=Decimal(str(row.get("quantity") or 1)),
+            rate=money(row.get("rate")),
+            gst_rate_percent=Decimal(str(row.get("gst_rate_percent") or 0)),
+            hsn_sac=(row.get("hsn_sac") or "").strip())
+        if not line.description or line.taxable_value <= 0:
+            raise ValueError(f"Line {number}: enter a description, and a "
+                             "quantity and rate above zero.")
+        if not 0 <= line.gst_rate_percent <= 100:
+            raise ValueError(f"Line {number}: GST % must be 0 to 100.")
+        lines.append(line)
+    if not lines:
+        raise ValueError("Add at least one line.")
+    if payload.get("party_id") not in subledger.parties:
+        raise ValueError("Choose a customer or vendor first.")
+    state = store.settings.get("company_state", "")
+    day = _date(payload.get("date"), date.today())
+    accounts = {}
+    if payload["type"] == "sales":
+        invoice = subledger.create_sales_invoice(
+            payload["party_id"], lines, invoice_date=day, seller_state=state)
+        expected, key = "revenue", "revenue"
+    elif payload["type"] == "purchase":
+        invoice = subledger.create_purchase_invoice(
+            payload["party_id"], lines, payload.get("invoice_number", ""),
+            invoice_date=day, buyer_state=state)
+        expected, key = None, "expense"
+    else:
+        raise ValueError("Invoice type must be sales or purchase.")
+    if payload.get("account_code"):
+        account = store.chart().get(payload["account_code"])
+        if expected and account.account_type != expected:
+            raise ValueError(f"{account.name} is not an income account.")
+        accounts[key] = account.code
+    entry = subledger.invoice_journal(invoice, accounts)
+    store.post_journal(entry, subledger=subledger,
+                       invoice_id=invoice.invoice_id)
+    return {**_invoice_dict(subledger, invoice), "entry_id": entry.entry_id}
+
+
+def post_invoice_payment(store, payload):
+    entry = store.record_invoice_payment(
+        payload["invoice_id"], money(payload.get("amount")),
+        _date(payload.get("date")), payload["cash_account"],
+        reference=payload.get("reference", ""))
+    return {"entry_id": entry.entry_id}
+
+
+def post_employee(store, payload):
+    if not payload["name"].strip():
+        raise ValueError("Name is required.")
+    employees = store.data["employees"]
+    employee = Employee(
+        employee_id=f"EMP-{len(employees) + 1:04d}",
+        name=payload["name"].strip(),
+        monthly_gross=money(payload["monthly_gross"]),
+        monthly_tds=money(payload.get("monthly_tds")))
+    if employee.monthly_gross <= 0:
+        raise ValueError("Monthly gross must be above zero.")
+    employees.append({
+        "employee_id": employee.employee_id, "name": employee.name,
+        "monthly_gross": str(employee.monthly_gross),
+        "monthly_tds": str(employee.monthly_tds)})
+    store.save()
+    return {"employee_id": employee.employee_id}
+
+
+def post_payroll(store, payload):
+    month = _month(payload.get("month"))
+    register = payroll_register(_employees(store), month)
+    if not register["payslips"]:
+        raise ValueError("Add employees first.")
+    posted, entry_id = _payroll_entry_id(store, month)
+    if posted:
+        raise ValueError(f"Payroll for {month} is already posted "
+                         f"({posted}).")
+    year, number = map(int, month.split("-"))
+    month_end = date.fromordinal(
+        date(year + number // 12, number % 12 + 1, 1).toordinal() - 1)
+    entry = payroll_journal(register, month_end)
+    entry.entry_id = entry_id
+    store.post_journal(entry)
+    return {"entry_id": entry.entry_id}
+
+
+def post_tds(store, payload):
+    deduction = TdsDeduction(
+        deductee=payload["deductee"].strip(), pan=payload.get("pan", ""),
+        section=payload["section"],
+        payment_date=_date(payload.get("payment_date"), date.today()),
+        amount_paid=money(payload["amount_paid"]),
+        rate_percent=payload.get("rate_percent") or None)
+    if not deduction.deductee or deduction.amount_paid <= 0:
+        raise ValueError("Enter the deductee and an amount above zero.")
+    store.data["tds_deductions"].append({
+        "deductee": deduction.deductee, "pan": deduction.pan,
+        "section": deduction.section,
+        "payment_date": deduction.payment_date.isoformat(),
+        "amount_paid": str(deduction.amount_paid),
+        "rate_percent": str(deduction.rate_percent)})
+    store.save()
+    return {"tds_amount": deduction.tds_amount}
+
+
+def post_tds_challan(store, payload):
+    if not payload["challan_number"].strip():
+        raise ValueError("Challan number is required.")
+    index = int(payload["index"])
+    rows = store.data["tds_deductions"]
+    if not 0 <= index < len(rows):
+        raise ValueError("Deduction not found.")
+    rows[index]["challan_number"] = payload["challan_number"].strip()
+    store.save()
+    return {"index": index}
+
+
+GET_ROUTES = {
+    "/api/settings": get_settings, "/api/dashboard": get_dashboard,
+    "/api/accounts": get_accounts,
+    "/api/document-types": get_document_types,
+    "/api/vouchers": get_vouchers, "/api/voucher": get_voucher,
+    "/api/ledger": get_ledger, "/api/trial-balance": get_trial_balance,
+    "/api/financials": get_financials, "/api/parties": get_parties,
+    "/api/invoices": get_invoices, "/api/ageing": get_ageing,
+    "/api/payroll": get_payroll, "/api/gst": get_gst, "/api/tds": get_tds,
+    "/api/compliance-calendar": get_calendar,
+    "/api/invoice-html": get_invoice_html,
+    "/api/payslip-html": get_payslip_html,
+}
+POST_ROUTES = {
+    "/api/settings": post_settings, "/api/accounts": post_account,
+    "/api/document-types": post_document_type,
+    "/api/document-types/delete": post_document_type_delete,
+    "/api/vouchers": post_voucher,
+    "/api/vouchers/reverse": post_voucher_reverse,
+    "/api/notes": post_note, "/api/parties": post_party,
+    "/api/invoices": post_invoice,
+    "/api/invoices/payment": post_invoice_payment,
+    "/api/employees": post_employee, "/api/payroll": post_payroll,
+    "/api/tds": post_tds, "/api/tds/challan": post_tds_challan,
+}
 
 
 class Handler(BaseHTTPRequestHandler):
     store: Store = None  # set by serve()
     token: str = ""
+    # ponytail: one lock for the whole store; fine for an office, move to
+    # a database before many people post at once.
+    lock = threading.RLock()
 
     def log_message(self, *args):  # keep console clean
         pass
@@ -343,7 +610,17 @@ class Handler(BaseHTTPRequestHandler):
             return True
         supplied = (query.get("token", [""])[0]
                     or self.headers.get("X-Open-Ledger-Token", ""))
-        return secrets.compare_digest(supplied, self.token)
+        return secrets.compare_digest(supplied.encode(),
+                                      self.token.encode())
+
+    def _trusted_origin(self) -> bool:
+        """Refuse requests other web sites make through this browser."""
+        host = self.headers.get("Host", "")
+        if (self.server.server_address[0] == "127.0.0.1"
+                and host.rsplit(":", 1)[0] not in LOOPBACK):
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or urlparse(origin).netloc == host
 
     def _send(self, status: int, body, content_type="application/json"):
         if isinstance(body, (dict, list)):
@@ -353,227 +630,69 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body)
+
+    def _run(self, work):
+        """Run a route; report problems as JSON, never crash the server."""
+        try:
+            with self.lock:
+                return work()
+        except KeyError as error:
+            return self._send(400, {"error": f"Missing or unknown: {error}"})
+        except Exception as error:
+            return self._send(400, {"error": str(error) or repr(error)})
 
     def do_GET(self):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
-        if parsed.path == "/":
-            return self._send(200, PAGE, "text/html; charset=utf-8")
+        if not self._trusted_origin():
+            return self._send(403, {"error": "Request refused."})
+        if parsed.path in STATIC_FILES:
+            name, content_type = STATIC_FILES[parsed.path]
+            return self._send(200, (STATIC / name).read_bytes(),
+                              content_type)
         if not self._authorised(query):
             return self._send(401, {"error": "Invalid or missing token."})
-        store = self.store
-        try:
-            if parsed.path == "/api/settings":
-                return self._send(200, store.settings)
-            if parsed.path == "/api/dashboard":
-                subledger = store.subledger()
-                entries = store.journal_entries()
-                pack = mis_pack(store.chart(), entries) if entries else None
-                kpis = {}
-                if pack:
-                    raw = pack["kpis"]
-                    kpis = {
-                        "revenue": format_money(raw["revenue"]),
-                        "profit": format_money(raw["profit"]),
-                        "profit_margin": f"{raw['profit_margin_percent']}%",
-                        "cash_and_bank": format_money(raw["cash_and_bank"]),
-                        "current_ratio": str(raw["current_ratio"] or "—"),
-                    }
-                totals = subledger.control_totals()
-                return self._send(200, {
-                    "kpis": kpis or {"revenue": "0.00", "profit": "0.00"},
-                    "receivables": format_money(totals["trade_receivables"]),
-                    "payables": format_money(totals["trade_payables"]),
-                })
-            if parsed.path == "/api/parties":
-                subledger = store.subledger()
-                return self._send(200, [
-                    {**party.to_dict(),
-                     "outstanding": format_money(
-                         subledger.party_outstanding(party.party_id))}
-                    for party in subledger.parties.values()])
-            if parsed.path == "/api/invoices":
-                subledger = store.subledger()
-                return self._send(200, [
-                    {**inv.to_dict(),
-                     "party_name": subledger.parties[inv.party_id].name,
-                     "total": format_money(inv.total),
-                     "outstanding": format_money(inv.outstanding)}
-                    for inv in subledger.invoices.values()])
-            if parsed.path == "/api/invoice-html":
-                subledger = store.subledger()
-                invoice = subledger.invoices[query["id"][0]]
-                buyer = subledger.parties[invoice.party_id]
-                seller = {"name": store.settings["company_name"],
-                          "gstin": store.settings.get("company_gstin", ""),
-                          "address": ""}
-                return self._send(
-                    200, render_sales_invoice_html(invoice, seller, buyer),
-                    "text/html; charset=utf-8")
-            if parsed.path == "/api/statements":
-                division = (2 if store.settings["framework"] == "ind-as"
-                            else 1)
-                statements = financial_statements(
-                    _ledger(store), division=division)
-                return self._send(200, {"text": render_statements_text(
-                    statements, store.settings["company_name"])})
-            if parsed.path == "/api/ratios":
-                ledger = _ledger(store)
-                pack = mis_pack(store.chart(), store.journal_entries()) \
-                    if store.journal_entries() else None
-                inputs = {}
-                if pack:
-                    k = pack["kpis"]
-                    inputs = {
-                        "revenue": k["revenue"], "net_profit": k["profit"],
-                        "total_assets": k["total_assets"],
-                        "total_equity": k["equity_including_profit"],
-                        "total_liabilities": k["total_liabilities"],
-                        "receivables": k["trade_receivables"],
-                        "payables": k["trade_payables"],
-                        "cash": k["cash_and_bank"],
-                    }
-                ratios = compute_ratios(inputs)
-                return self._send(200, {
-                    name: {**info,
-                           "value": str(info["value"])
-                           if info["value"] is not None else None}
-                    for name, info in ratios.items()})
-            if parsed.path == "/api/payroll":
-                month = query.get("month", [date.today().strftime("%Y-%m")])[0]
-                employees = [Employee(**row)
-                             for row in store.data.get("employees", [])]
-                register = payroll_register(employees, month)
-                return self._send(200, {
-                    "month": month,
-                    "payslips": [{
-                        "name": slip.employee.name,
-                        "gross": format_money(slip.gross),
-                        "employee_pf": format_money(slip.employee_pf),
-                        "employee_esi": format_money(slip.employee_esi),
-                        "net_pay": format_money(slip.net_pay),
-                    } for slip in register["payslips"]],
-                    "totals": {key: format_money(value) for key, value
-                               in register["totals"].items()},
-                })
-            if parsed.path == "/api/gst":
-                month = query.get("month", [date.today().strftime("%Y-%m")])[0]
-                subledger = store.subledger()
-                g1 = gstr1_summary(subledger, month)
-                g3 = gstr3b_summary(subledger, month)
-                return self._send(200, {
-                    "gstr1": {"invoice_count": g1["invoice_count"],
-                              "total_taxable": format_money(g1["total_taxable"]),
-                              "total_tax": format_money(g1["total_tax"])},
-                    "gstr3b": {"total_cash_payable": format_money(
-                        g3["total_cash_payable"])},
-                })
-            if parsed.path == "/api/tds":
-                deductions = [TdsDeduction(**row) for row
-                              in store.data.get("tds_deductions", [])]
-                register = tds_register(deductions)
-                return self._send(200, {
-                    "rows": [{**row,
-                              "amount_paid": format_money(row["amount_paid"]),
-                              "tds_amount": format_money(row["tds_amount"])}
-                             for row in register["rows"]],
-                    "pending_deposit": format_money(
-                        register["pending_deposit"]),
-                    "total_tds": format_money(register["total_tds"]),
-                })
-            if parsed.path == "/api/compliance-calendar":
-                year = int(query.get("year", [date.today().year])[0])
-                return self._send(200, compliance_calendar(year))
+        route = GET_ROUTES.get(parsed.path)
+        if route is None:
             return self._send(404, {"error": "Not found."})
-        except Exception as error:  # surface as JSON, never crash server
-            return self._send(400, {"error": str(error)})
+
+        def work():
+            body = route(self.store, query)
+            return self._send(200, body, (
+                "text/html; charset=utf-8" if isinstance(body, str)
+                else "application/json"))
+        return self._run(work)
 
     def do_POST(self):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
+        if not self._trusted_origin():
+            return self._send(403, {"error": "Request refused."})
         if not self._authorised(query):
             return self._send(401, {"error": "Invalid or missing token."})
-        store = self.store
-        try:
-            if parsed.path == "/api/ocr":
-                return self._handle_ocr_upload(query)
-            length = int(self.headers.get("Content-Length", 0))
+        if int(self.headers.get("Content-Length") or 0) > MAX_BODY:
+            self.close_connection = True
+            return self._send(413, {"error": "File too large (25 MB max)."})
+        if parsed.path == "/api/ocr":
+            return self._run(lambda: self._handle_ocr_upload(query))
+
+        def work():
+            length = int(self.headers.get("Content-Length") or 0)
             payload = json.loads(self.rfile.read(length) or b"{}")
-            if parsed.path == "/api/settings":
-                for key in ("company_name", "company_gstin",
-                            "company_state", "framework"):
-                    if key in payload:
-                        store.settings[key] = payload[key]
-                store.save()
-                return self._send(200, store.settings)
-            if parsed.path == "/api/parties":
-                subledger = store.subledger()
-                party = subledger.create_party(
-                    payload["name"], payload.get("party_type", "customer"),
-                    gstin=payload.get("gstin", ""),
-                    email=payload.get("email", ""),
-                    credit_days=int(payload.get("credit_days", 30)))
-                store.save_subledger(subledger)
-                return self._send(201, party.to_dict())
-            if parsed.path == "/api/invoices/sales":
-                subledger = store.subledger()
-                lines = [InvoiceLine(
-                    description=line.get("description", "Services"),
-                    quantity=Decimal(str(line.get("quantity", 1))),
-                    rate=money(line.get("rate", 0)),
-                    gst_rate_percent=Decimal(
-                        str(line.get("gst_rate_percent", 18))),
-                    hsn_sac=line.get("hsn_sac", ""))
-                    for line in payload["lines"]]
-                invoice = subledger.create_sales_invoice(
-                    payload["party_id"], lines,
-                    seller_state=store.settings.get("company_state", ""))
-                store.save_subledger(subledger)
-                store.post_journal(subledger.invoice_journal(invoice))
-                return self._send(201, {
-                    **invoice.to_dict(),
-                    "total": format_money(invoice.total)})
-            if parsed.path == "/api/employees":
-                employees = store.data.setdefault("employees", [])
-                employee = Employee(
-                    employee_id=f"EMP-{len(employees) + 1:04d}",
-                    name=payload["name"],
-                    monthly_gross=money(payload["monthly_gross"]),
-                    monthly_tds=money(payload.get("monthly_tds") or 0))
-                employees.append({
-                    "employee_id": employee.employee_id,
-                    "name": employee.name,
-                    "monthly_gross": str(employee.monthly_gross),
-                    "monthly_tds": str(employee.monthly_tds)})
-                store.save()
-                return self._send(201, {"employee_id": employee.employee_id})
-            if parsed.path == "/api/tds":
-                deduction = TdsDeduction(
-                    deductee=payload["deductee"], pan=payload.get("pan", ""),
-                    section=payload["section"],
-                    payment_date=payload.get(
-                        "payment_date", date.today().isoformat()),
-                    amount_paid=money(payload["amount_paid"]),
-                    rate_percent=payload.get("rate_percent"))
-                store.data.setdefault("tds_deductions", []).append({
-                    "deductee": deduction.deductee, "pan": deduction.pan,
-                    "section": deduction.section,
-                    "payment_date": deduction.payment_date.isoformat(),
-                    "amount_paid": str(deduction.amount_paid),
-                    "rate_percent": str(deduction.rate_percent)})
-                store.save()
-                return self._send(201, {
-                    "tds_amount": format_money(deduction.tds_amount),
-                    "challan_due_date":
-                        deduction.challan_due_date.isoformat()})
             if parsed.path == "/api/ocr-text":
                 return self._capture_and_maybe_post(
                     payload["text"], force=payload.get("post") is True)
-            return self._send(404, {"error": "Not found."})
-        except Exception as error:
-            return self._send(400, {"error": str(error)})
+            route = POST_ROUTES.get(parsed.path)
+            if route is None:
+                return self._send(404, {"error": "Not found."})
+            return self._send(201, route(self.store, payload))
+        return self._run(work)
 
     def _capture_and_maybe_post(self, text: str, force: bool = False):
         result = capture_and_post(self.store, text, force=force)

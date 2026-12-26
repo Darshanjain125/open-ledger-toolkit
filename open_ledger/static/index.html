@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Ledger</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231d4ed8'/><path d='M18 16h28v32H18zM24 26h16M24 34h16' fill='none' stroke='white' stroke-width='4'/></svg>">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side">
+    <a class="brand" href="#/dashboard"><span class="mark">OL</span>
+      <span>Open Ledger<small id="company"></small></span></a>
+    <nav id="nav" aria-label="Main"></nav>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <button class="icon burger" data-action="menu" aria-label="Open menu">&#9776;</button>
+      <label class="period">From <input type="date" id="from"></label>
+      <label class="period">To <input type="date" id="to"></label>
+      <select id="year" aria-label="Financial year"></select>
+      <span class="grow"></span>
+      <div class="segmented" role="group" aria-label="Reporting framework">
+        <button data-action="framework" data-value="indian-gaap">Indian GAAP</button>
+        <button data-action="framework" data-value="ind-as">Ind AS</button>
+      </div>
+      <button class="icon" data-action="theme" aria-label="Switch light or dark theme">&#9681;</button>
+      <a class="btn primary" href="#/voucher-new">+ New voucher</a>
+    </header>
+    <div id="message" role="status" aria-live="polite" hidden></div>
+    <main id="view" tabindex="-1"></main>
+  </div>
+</div>
+<dialog id="dialog"></dialog>
+<datalist id="account-list"></datalist>
+<datalist id="party-list"></datalist>
+<script src="app.js"></script>
+</body>
+</html>

@@ -15,14 +15,17 @@ from __future__ import annotations
 import html
 from decimal import Decimal
 
-from .core import ZERO, GeneralLedger, format_money
+from .core import ZERO, Account, GeneralLedger, format_money
 
 # Schedule III line -> section, in presentation order (Division II shape).
 BALANCE_SHEET_STRUCTURE = [
     ("ASSETS", None),
     ("Non-current assets", None),
     ("Property, plant and equipment", "Non-current assets"),
+    ("Right-of-use assets", "Non-current assets"),
     ("Capital work-in-progress", "Non-current assets"),
+    ("Investment property", "Non-current assets"),
+    ("Goodwill", "Non-current assets"),
     ("Intangible assets", "Non-current assets"),
     ("Financial assets — investments", "Non-current assets"),
     ("Financial assets — loans", "Non-current assets"),
@@ -30,6 +33,7 @@ BALANCE_SHEET_STRUCTURE = [
     ("Other non-current assets", "Non-current assets"),
     ("Current assets", None),
     ("Inventories", "Current assets"),
+    ("Financial assets — investments (current)", "Current assets"),
     ("Financial assets — trade receivables", "Current assets"),
     ("Financial assets — cash and cash equivalents", "Current assets"),
     ("Financial assets — bank balances other than cash", "Current assets"),
@@ -42,11 +46,14 @@ BALANCE_SHEET_STRUCTURE = [
     ("Other equity", "Equity"),
     ("Non-current liabilities", None),
     ("Financial liabilities — borrowings (non-current)", "Non-current liabilities"),
+    ("Lease liabilities (non-current)", "Non-current liabilities"),
     ("Provisions (non-current)", "Non-current liabilities"),
     ("Deferred tax liabilities (net)", "Non-current liabilities"),
     ("Other non-current liabilities", "Non-current liabilities"),
     ("Current liabilities", None),
     ("Financial liabilities — borrowings (current)", "Current liabilities"),
+    ("Lease liabilities (current)", "Current liabilities"),
+    ("Trade payables — micro and small enterprises", "Current liabilities"),
     ("Financial liabilities — trade payables", "Current liabilities"),
     ("Other financial liabilities", "Current liabilities"),
     ("Other current liabilities", "Current liabilities"),
@@ -82,6 +89,12 @@ DEFAULT_GROUP_MAP = [
     ("deferred tax liabilit", "Deferred tax liabilities (net)"),
     ("current tax asset", "Current tax assets (net)"),
     ("current tax liabilit", "Current tax liabilities (net)"),
+    ("other than cash", "Financial assets — bank balances other than cash"),
+    ("right-of-use", "Right-of-use assets"),
+    ("investment property", "Investment property"),
+    ("goodwill", "Goodwill"),
+    ("non-current lease liabilit", "Lease liabilities (non-current)"),
+    ("lease liabilit", "Lease liabilities (current)"),
     ("capital work", "Capital work-in-progress"),
     ("intangible", "Intangible assets"),
     ("property", "Property, plant and equipment"),
@@ -98,6 +111,7 @@ DEFAULT_GROUP_MAP = [
     ("reserves", "Other equity"),
     ("equity", "Other equity"),
     ("long-term borrowing", "Financial liabilities — borrowings (non-current)"),
+    ("short-term borrowing", "Financial liabilities — borrowings (current)"),
     ("non-current liabilities", "Other non-current liabilities"),
     ("payable", "Financial liabilities — trade payables"),
     ("statutory", "Other current liabilities"),
@@ -119,29 +133,73 @@ DIVISION_TITLES = {
 }
 
 
+BALANCE_SHEET_SECTIONS = {
+    line: section for line, section in BALANCE_SHEET_STRUCTURE if section}
+ASSET_LINES = {line for line, section in BALANCE_SHEET_SECTIONS.items()
+               if section.endswith("assets")}
+PL_TOTAL_LINES = {
+    "Total income", "Total expenses", "Profit for the period",
+    "Profit before exceptional items and tax", "Profit before tax",
+    "Total comprehensive income"}
+PL_LINES = [line for line in PL_STRUCTURE if line not in PL_TOTAL_LINES]
+# Lines presented with income positive; every other line is a cost.
+INCOME_LINES = {"Revenue from operations", "Other income",
+                "Other comprehensive income"}
+
+
 def _map_group(group: str, mapping: dict[str, str] | None) -> str | None:
     if mapping and group in mapping:
         return mapping[group]
     lowered = group.lower()
+    for line in (*BALANCE_SHEET_SECTIONS, *PL_LINES):
+        if lowered == line.lower():
+            return line
     for needle, line in DEFAULT_GROUP_MAP:
         if needle in lowered:
             return line
     return None
 
 
-_BALANCE_SHEET_LINES = {
-    line for line, section in BALANCE_SHEET_STRUCTURE if section}
+def account_line(account: Account,
+                 mapping: dict[str, str] | None = None) -> str | None:
+    """The Schedule III line an account is presented on, or None when its
+    group maps to nothing on the statement it belongs to."""
+    line = _map_group(account.reporting_group, mapping)
+    if account.account_type in ("revenue", "expense"):
+        return line if line in PL_LINES else None
+    return line if line in BALANCE_SHEET_SECTIONS else None
 
 
-def _presented_balances(ledger: GeneralLedger) -> dict[str, Decimal]:
-    """Reporting-group totals on their normal presentation side, with
-    current-year profit added to Other equity."""
-    sheet = ledger.balance_sheet()
-    groups: dict[str, Decimal] = {}
-    for section in ("assets", "liabilities", "equity"):
-        for group, amount in sheet[section].items():
-            groups[group] = groups.get(group, ZERO) + amount
-    return groups
+def presented_amount(line: str, balance: Decimal) -> Decimal:
+    """Signed ledger balance (debit positive) as shown on a line. The
+    line decides the sign, so an account on the "wrong" side reduces
+    its line and the statements still tie to the ledger."""
+    debit_side = (line in ASSET_LINES
+                  or (line in PL_LINES and line not in INCOME_LINES))
+    return balance if debit_side else -balance
+
+
+def _line_amounts(ledger: GeneralLedger, mapping: dict[str, str] | None,
+                  account_types: set[str]) -> tuple[dict, dict]:
+    amounts: dict[str, Decimal] = {}
+    unmapped: dict[str, Decimal] = {}
+    for account in ledger.chart:
+        balance = ledger.balance(account.code)
+        if account.account_type not in account_types or not balance:
+            continue
+        line = account_line(account, mapping)
+        if line is None:
+            group = account.reporting_group
+            unmapped[group] = unmapped.get(group, ZERO) + (
+                balance if account.debit_normal else -balance)
+            if account.account_type in ("revenue", "expense"):
+                line = ("Other income" if account.account_type == "revenue"
+                        else "Other expenses")
+            else:
+                continue
+        amounts[line] = amounts.get(line, ZERO) + presented_amount(
+            line, balance)
+    return amounts, unmapped
 
 
 def schedule_iii_balance_sheet(
@@ -149,25 +207,16 @@ def schedule_iii_balance_sheet(
     mapping: dict[str, str] | None = None,
     division: int = 2,
 ) -> dict:
-    groups = _presented_balances(ledger)
-    line_amounts: dict[str, Decimal] = {}
-    unmapped: dict[str, Decimal] = {}
-    for group, amount in groups.items():
-        line = _map_group(group, mapping)
-        if line not in _BALANCE_SHEET_LINES:
-            unmapped[group] = amount
-        else:
-            line_amounts[line] = line_amounts.get(line, ZERO) + amount
+    line_amounts, unmapped = _line_amounts(
+        ledger, mapping, {"asset", "liability", "equity"})
     # Current-year profit belongs in Other equity.
     profit = ledger.profit_and_loss()["profit"]
     line_amounts["Other equity"] = line_amounts.get("Other equity", ZERO) + profit
 
     rows, section_totals = [], {}
-    current_section = None
     for line, section in BALANCE_SHEET_STRUCTURE:
         if section is None:
             rows.append({"line": line, "amount": None, "heading": True})
-            current_section = line
             continue
         amount = line_amounts.get(line, ZERO)
         rows.append({"line": line, "amount": amount, "heading": False,
@@ -196,28 +245,22 @@ def schedule_iii_profit_and_loss(
     mapping: dict[str, str] | None = None,
     shares_outstanding: Decimal | None = None,
 ) -> dict:
-    pnl = ledger.profit_and_loss()
-    line_amounts: dict[str, Decimal] = {}
-    unmapped: dict[str, Decimal] = {}
-    for group, amount in {**pnl["revenue"], **pnl["expenses"]}.items():
-        line = _map_group(group, mapping)
-        if line is None or line not in PL_STRUCTURE:
-            unmapped[group] = amount
-            line = "Other expenses" if group in pnl["expenses"] else "Other income"
-        line_amounts[line] = line_amounts.get(line, ZERO) + amount
-
+    line_amounts, unmapped = _line_amounts(
+        ledger, mapping, {"revenue", "expense"})
     total_income = (line_amounts.get("Revenue from operations", ZERO)
                     + line_amounts.get("Other income", ZERO))
-    expense_lines = [line for line in PL_STRUCTURE[3:10]]
+    expense_lines = PL_STRUCTURE[PL_STRUCTURE.index("Total income") + 1:
+                                 PL_STRUCTURE.index("Total expenses")]
     total_expenses = sum((line_amounts.get(l, ZERO) for l in expense_lines), ZERO)
-    profit_before_tax = total_income - total_expenses
-    tax = line_amounts.get("Tax expense", ZERO)
-    profit = profit_before_tax - tax
+    before_exceptional = total_income - total_expenses
+    profit_before_tax = before_exceptional - line_amounts.get(
+        "Exceptional items", ZERO)
+    profit = profit_before_tax - line_amounts.get("Tax expense", ZERO)
     oci = line_amounts.get("Other comprehensive income", ZERO)
     computed = {
         "Total income": total_income,
         "Total expenses": total_expenses,
-        "Profit before exceptional items and tax": profit_before_tax,
+        "Profit before exceptional items and tax": before_exceptional,
         "Profit before tax": profit_before_tax,
         "Profit for the period": profit,
         "Total comprehensive income": profit + oci,

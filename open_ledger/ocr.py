@@ -192,6 +192,7 @@ def capture_vendor_invoice(
     text: str,
     expense_description: str = "Purchases / expenses",
     auto_create_vendor: bool = True,
+    buyer_state: str = "",
 ) -> dict:
     """Parse invoice text, resolve/create the vendor in the master,
     register the purchase invoice in the subledger, and draft the
@@ -220,6 +221,17 @@ def capture_vendor_invoice(
 
     taxable = parsed["taxable_value"]
     gst_rate = (parsed["tax_amount"] / taxable * 100) if taxable else ZERO
+    # Keep a clean 18.00 when it reproduces the printed tax exactly;
+    # otherwise keep the precision, or large invoices drift by rupees.
+    rounded_rate = round(gst_rate, 2)
+    if money(taxable * rounded_rate / 100) != parsed["tax_amount"]:
+        rounded_rate = round(gst_rate, 10)
+    # The invoice itself says whether the supply is inter-state (IGST).
+    seller_state, supply_state = party.state_code, party.state_code
+    if parsed["igst"]:
+        supply_state = buyer_state or "own"
+        if seller_state in ("", supply_state):
+            seller_state = "other"
     invoice = Invoice(
         invoice_id=f"PI-OCR-{party.party_id}-"
                    f"{parsed['invoice_number'] or 'UNKNOWN'}",
@@ -231,10 +243,10 @@ def capture_vendor_invoice(
             description=expense_description,
             quantity=Decimal("1"),
             rate=taxable,
-            gst_rate_percent=Decimal(str(round(float(gst_rate), 2))),
+            gst_rate_percent=rounded_rate,
         )],
-        seller_state=party.state_code,
-        place_of_supply_state=party.state_code,
+        seller_state=seller_state,
+        place_of_supply_state=supply_state,
         source="ocr",
         narration=f"OCR capture, confidence "
                   f"{parsed['confidence_percent']}%",
@@ -271,9 +283,11 @@ def capture_and_post(store, text: str, force: bool = False) -> dict:
     previewed unless force is True. Adds "posted" to the result."""
     subledger = store.subledger()
     _drop_unposted_capture(store, subledger, text)
-    result = capture_vendor_invoice(subledger, text)
+    result = capture_vendor_invoice(
+        subledger, text,
+        buyer_state=store.settings.get("company_state", ""))
     result["posted"] = force or not result["parse"]["needs_review"]
     if result["posted"]:
-        store.post_journal(result["journal"])  # validates; may raise
-        store.save_subledger(subledger)
+        store.post_journal(result["journal"], subledger=subledger,
+                           invoice_id=result["invoice"].invoice_id)
     return result

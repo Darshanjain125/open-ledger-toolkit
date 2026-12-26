@@ -18,6 +18,9 @@ open-ledger = "open_ledger.cli:main"
 [tool.setuptools]
 packages = ["open_ledger"]
 
+[tool.setuptools.package-data]
+open_ledger = ["static/*"]
+
 [project.optional-dependencies]
 ocr = ["transformers>=4.40", "torch", "pillow"]
 workbook = ["openpyxl>=3.1"]

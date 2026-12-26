@@ -44,6 +44,7 @@ class Party:
     credit_limit: Decimal = ZERO
     opening_balance: Decimal = ZERO  # + receivable / - payable convention
     is_active: bool = True
+    msme: bool = False  # registered micro/small enterprise (vendors)
 
     def __post_init__(self):
         if self.party_type not in ("customer", "vendor", "both"):
@@ -280,6 +281,33 @@ class Subledger:
         )
         return self.add_invoice(invoice)
 
+    def create_purchase_invoice(
+        self, party_id: str, lines: list[InvoiceLine], invoice_number: str,
+        invoice_date: date | None = None, buyer_state: str = "", **kwargs,
+    ) -> Invoice:
+        if not (invoice_number or "").strip():
+            raise ValueError("The vendor's invoice number is required.")
+        party = self.parties[party_id]
+        self._invoice_seq += 1
+        return self.add_invoice(Invoice(
+            invoice_id=f"PI-{self._invoice_seq:05d}",
+            party_id=party_id,
+            invoice_type="purchase",
+            invoice_number=invoice_number.strip(),
+            invoice_date=invoice_date or date.today(),
+            lines=lines,
+            seller_state=party.state_code,
+            place_of_supply_state=buyer_state or party.state_code,
+            **kwargs,
+        ))
+
+    def control_account(self, invoice: Invoice) -> str:
+        """Default receivable/payable account code for an invoice. MSME
+        vendors are kept apart because Schedule III shows them apart."""
+        if invoice.invoice_type == "sales":
+            return "1101"
+        return "2202" if self.parties[invoice.party_id].msme else "2201"
+
     def record_payment(self, invoice_id: str, amount: Decimal) -> Invoice:
         invoice = self.invoices[invoice_id]
         invoice.amount_paid += money(amount)
@@ -332,7 +360,9 @@ class Subledger:
         """Balanced journal for an invoice. Default account codes match
         the example chart; pass your own mapping to override."""
         codes = {
-            "receivables": "1101", "payables": "2201",
+            "receivables": "1101",
+            "payables": ("2202" if self.parties[invoice.party_id].msme
+                         else "2201"),
             "revenue": "3001", "expense": "3101",
             "gst_output": "2251", "gst_input": "1151",
         }

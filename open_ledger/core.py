@@ -8,10 +8,11 @@ presentation converts credit-normal groups to positive presentation values.
 from __future__ import annotations
 
 import csv
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 CENT = Decimal("0.01")
@@ -39,11 +40,14 @@ def money(value) -> Decimal:
     negative = text.startswith("(") and text.endswith(")")
     if negative:
         text = text[1:-1]
-    cleaned = "".join(ch for ch in text if ch.isdigit() or ch in ".-")
-    try:
-        amount = Decimal(cleaned)
-    except InvalidOperation:
-        raise ValueError(f"Not a valid amount: {value!r}") from None
+    # Drop symbols and separators, then a currency word on either side
+    # ("Rs. 500", "500 INR"). Letters inside the number are an error.
+    cleaned = re.sub(r"[^\w.\-]", "", text)
+    cleaned = re.sub(r"^(-?)[A-Za-z]+\.?(-?)", r"\1\2", cleaned)
+    cleaned = re.sub(r"[A-Za-z]+$", "", cleaned)
+    if not re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", cleaned):
+        raise ValueError(f"Not a valid amount: {value!r}")
+    amount = Decimal(cleaned)
     if negative or is_credit:
         amount = -abs(amount)
     return amount.quantize(CENT, rounding=ROUND_HALF_UP)
@@ -192,17 +196,19 @@ class GeneralLedger:
     def __init__(self, chart: ChartOfAccounts):
         self.chart = chart
         self.entries: list[JournalEntry] = []
+        self._entry_ids: set[str] = set()
         self._balances: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
     def post(self, entry: JournalEntry) -> None:
         problems = entry.validate(self.chart)
         if problems:
             raise ValueError("; ".join(problems))
-        if any(existing.entry_id == entry.entry_id for existing in self.entries):
+        if entry.entry_id in self._entry_ids:
             raise ValueError(f"Duplicate entry id: {entry.entry_id}")
         for line in entry.lines:
             self._balances[line.account_code] += line.debit - line.credit
         entry.posted = True
+        self._entry_ids.add(entry.entry_id)
         self.entries.append(entry)
 
     def post_many(self, entries: list[JournalEntry]) -> None:
