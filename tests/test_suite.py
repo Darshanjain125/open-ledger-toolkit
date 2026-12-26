@@ -336,3 +336,103 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("Monthly performance", page)
         self.assertIn("Cash flow summary", page)
         self.assertNotIn("<script", page)
+
+
+class StatementsTests(unittest.TestCase):
+    def _ledger(self, revenue):
+        chart = ChartOfAccounts([
+            Account("1001", "Cash and bank", "asset",
+                    "Cash and cash equivalents"),
+            Account("1101", "Trade receivables", "asset",
+                    "Trade receivables"),
+            Account("2001", "Share capital", "equity", "Share capital"),
+            Account("2201", "Trade payables", "liability",
+                    "Trade payables"),
+            Account("3001", "Revenue", "revenue", "Revenue"),
+            Account("3101", "Expenses", "expense", "Other expenses"),
+        ])
+        ledger = GeneralLedger(chart)
+        ledger.post_many([
+            JournalEntry("1", date(2026, 4, 1), [
+                JournalLine("1001", debit=D("700000")),
+                JournalLine("2001", credit=D("700000")),
+            ]),
+            JournalEntry("2", date(2026, 4, 20), [
+                JournalLine("1101", debit=D(revenue)),
+                JournalLine("3001", credit=D(revenue)),
+            ]),
+            JournalEntry("3", date(2026, 4, 25), [
+                JournalLine("3101", debit=D("400000")),
+                JournalLine("2201", credit=D("400000")),
+            ]),
+        ])
+        return ledger
+
+    def test_schedule_iii_and_comparatives(self):
+        from open_ledger.statements import (
+            financial_statements, render_statements_text)
+        statements = financial_statements(
+            self._ledger("500000"), self._ledger("400000"),
+            shares_outstanding=D("10000"))
+        bs = statements["balance_sheet"]
+        self.assertTrue(bs["balanced"])
+        self.assertEqual(bs["total_assets"], D("1200000.00"))
+        rows = {r["line"]: r for r in bs["comparative_rows"]}
+        receivables = rows["Financial assets — trade receivables"]
+        self.assertEqual(receivables["previous"], D("400000.00"))
+        self.assertEqual(receivables["variance_percent"], D("25.00"))
+        self.assertEqual(
+            statements["profit_and_loss"]["profit_for_period"],
+            D("100000.00"))
+        self.assertEqual(statements["profit_and_loss"]["basic_eps"],
+                         D("10.00"))
+        text = render_statements_text(statements, "Example Pvt Ltd")
+        self.assertIn("BALANCE SHEET", text)
+        self.assertIn("Equity share capital", text)
+
+
+class ImporterTests(unittest.TestCase):
+    HDFC = """HDFC BANK Ltd.,Account Statement
+Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance
+01/04/2026,NEFT CR-CAPITAL,NEFT881001,01/04/2026,,700000.00,700000.00
+05/04/2026,RTGS DR-VENDOR,RTGS552010,05/04/2026,600000.00,,100000.00
+30/04/2026,BANK CHARGES,,30/04/2026,850.00,,99150.00
+"""
+
+    def test_hdfc_layout_with_preamble(self):
+        from open_ledger.importers import parse_bank_statement
+        result = parse_bank_statement(self.HDFC)
+        self.assertEqual(result["bank"], "HDFC")
+        self.assertEqual(result["count"], 3)
+        self.assertEqual(result["total_credits"], D("700000.00"))
+        self.assertEqual(result["closing_balance"], D("99150.00"))
+        self.assertEqual(result["transactions"][0]["reference"],
+                         "NEFT881001")
+
+    def test_icici_layout_and_reference_extraction(self):
+        from open_ledger.importers import parse_bank_statement
+        result = parse_bank_statement(
+            "Transaction Date,Transaction Remarks,Debit Amount,"
+            "Credit Amount,Balance\n"
+            "02/04/2026,UPI/612345678901/Customer B,,45000.00,45000.00\n"
+            "09/04/2026,CHQ PAID 1057 Supplier,60000.00,,(15000.00)\n")
+        self.assertEqual(result["bank"], "ICICI")
+        self.assertEqual(result["transactions"][0]["reference"],
+                         "612345678901")
+        self.assertEqual(result["transactions"][1]["amount"],
+                         D("-60000.00"))
+
+    def test_auto_matching(self):
+        from open_ledger.importers import (
+            match_bank_to_books, parse_bank_statement)
+        transactions = parse_bank_statement(self.HDFC)["transactions"]
+        books = [
+            {"date": "2026-04-01", "reference": "NEFT881001",
+             "description": "Capital", "amount": "700000"},
+            {"date": "2026-04-30", "reference": "",
+             "description": "Bank charges", "amount": "-850"},
+        ]
+        result = match_bank_to_books(transactions, books)
+        self.assertEqual(len(result["matched"]), 1)
+        self.assertEqual(len(result["suggested"]), 1)
+        self.assertEqual(len(result["unmatched_bank"]), 1)
