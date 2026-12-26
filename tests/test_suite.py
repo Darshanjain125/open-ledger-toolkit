@@ -529,3 +529,99 @@ class RatioLibraryTests(unittest.TestCase):
         self.assertTrue(ratios["current_ratio"]["schedule_iii_mandated"])
         self.assertEqual(ratios["eps"]["value"], D("15.0000"))
         self.assertIsNone(ratios["interest_coverage_ratio"]["value"])
+
+
+class SubledgerTests(unittest.TestCase):
+    def test_party_invoice_journal_ageing(self):
+        from open_ledger.subledger import InvoiceLine, Subledger
+        sub = Subledger()
+        customer = sub.create_party(
+            "Customer A", "customer", gstin="27AAKCS1234F1Z5")
+        invoice = sub.create_sales_invoice(
+            customer.party_id,
+            [InvoiceLine("Consulting", D("1"), D("100000"), D("18"))],
+            invoice_date=date(2026, 12, 1), seller_state="27")
+        self.assertEqual(invoice.total, D("118000.00"))
+        self.assertEqual(invoice.tax_split()["cgst"], D("9000.00"))
+        journal = sub.invoice_journal(invoice)
+        self.assertEqual(journal.total_debit, journal.total_credit)
+        self.assertEqual(sub.control_totals()["trade_receivables"],
+                         D("118000.00"))
+        sub.record_payment(invoice.invoice_id, D("18000"))
+        self.assertEqual(invoice.status, "part-paid")
+        ageing = sub.outstanding_ageing(date(2027, 2, 15))
+        self.assertEqual(ageing["total"], D("100000.00"))
+        with self.assertRaises(ValueError):
+            sub.create_party("Bad", "vendor", gstin="INVALID")
+
+    def test_interstate_igst_and_duplicate_block(self):
+        from open_ledger.subledger import Invoice, InvoiceLine, Subledger
+        sub = Subledger()
+        vendor = sub.create_party(
+            "Vendor B", "vendor", gstin="29ABCDE1234F1Z5")
+        invoice = Invoice(
+            invoice_id="PI-1", party_id=vendor.party_id,
+            invoice_type="purchase", invoice_number="B-77",
+            invoice_date=date(2026, 12, 5),
+            lines=[InvoiceLine("Goods", D("1"), D("50000"), D("18"))],
+            seller_state="29", place_of_supply_state="27")
+        sub.add_invoice(invoice)
+        self.assertEqual(invoice.tax_split()["igst"], D("9000.00"))
+        duplicate = Invoice(
+            invoice_id="PI-2", party_id=vendor.party_id,
+            invoice_type="purchase", invoice_number="B-77",
+            invoice_date=date(2026, 12, 6),
+            lines=[InvoiceLine("Goods", D("1"), D("50000"), D("18"))])
+        with self.assertRaises(ValueError):
+            sub.add_invoice(duplicate)
+
+
+class OcrCaptureTests(unittest.TestCase):
+    TEXT = """Example Supplier Pvt Ltd
+GSTIN: 27ABCDE1234F1Z5
+Tax Invoice
+Invoice No: INV-2026-114
+Invoice Date: 20/12/2026
+Taxable Value: 50,000.00
+CGST @9%: 4,500.00
+SGST @9%: 4,500.00
+Grand Total: 59,000.00
+"""
+
+    def test_parse_and_capture(self):
+        from open_ledger.ocr import capture_vendor_invoice, parse_invoice_text
+        from open_ledger.subledger import Subledger
+        parsed = parse_invoice_text(self.TEXT)
+        self.assertEqual(parsed["confidence_percent"], 100)
+        self.assertEqual(parsed["total"], D("59000.00"))
+        sub = Subledger()
+        result = capture_vendor_invoice(sub, self.TEXT)
+        self.assertTrue(result["created_vendor"])
+        self.assertEqual(result["journal"].total_debit, D("59000.00"))
+        self.assertEqual(sub.control_totals()["trade_payables"],
+                         D("59000.00"))
+        with self.assertRaises(ValueError):
+            capture_vendor_invoice(sub, self.TEXT)  # duplicate blocked
+
+    def test_mismatch_flagged_for_review(self):
+        from open_ledger.ocr import parse_invoice_text
+        parsed = parse_invoice_text(
+            "Vendor X\nInvoice No: A-1\nTaxable Value: 10,000\n"
+            "CGST: 900\nGrand Total: 99,999\n")
+        self.assertTrue(parsed["needs_review"])
+
+
+class StoreTests(unittest.TestCase):
+    def test_store_round_trip(self):
+        import tempfile
+        from pathlib import Path
+        from open_ledger.store import Store
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "data.json"
+            store = Store(path)
+            sub = store.subledger()
+            party = sub.create_party("Customer A", "customer")
+            store.save_subledger(sub)
+            reloaded = Store(path)
+            self.assertIn(party.party_id, reloaded.subledger().parties)
+            self.assertEqual(reloaded.settings["framework"], "ind-as")
