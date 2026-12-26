@@ -305,28 +305,25 @@ def main(argv: list[str] | None = None) -> int:
                   port=args.port, data_path=args.data, token=args.token)
             return 0
         if args.command == "ocr-invoice":
-            from .ocr import capture_vendor_invoice, extract_text
+            from .ocr import capture_and_post, extract_text
             from .store import Store
             store = Store(args.data)
             extracted = extract_text(args.file, args.engine)
-            subledger = store.subledger()
-            result = capture_vendor_invoice(subledger, extracted["text"])
-            store.save_subledger(subledger)
+            result = capture_and_post(store, extracted["text"],
+                                      force=args.post)
             parsed = result["parse"]
             print(f"Engine: {extracted['engine']}")
             print(f"Vendor: {result['party'].name} "
-                  f"({'created in master' if result['created_vendor'] else 'matched in master'})")
+                  f"({'new vendor' if result['created_vendor'] else 'matched in master'})")
             print(f"Invoice: {result['invoice'].invoice_number}  "
                   f"Total: {format_money(result['invoice'].total)}")
             print(f"Confidence: {parsed['confidence_percent']}%")
             for warning in parsed["warnings"]:
                 print(f"  WARNING: {warning}")
-            if parsed["needs_review"] and not args.post:
-                print("Journal drafted but NOT posted (review needed). "
-                      "Re-run with --post after checking, or post from "
-                      "the web UI.")
+            if not result["posted"]:
+                print("NOT saved or posted (review needed). Re-run with "
+                      "--post after checking the figures above.")
             else:
-                store.post_journal(result["journal"])
                 print("Journal posted to the books.")
             return 0
         if args.command == "gst-summary":

@@ -23,7 +23,7 @@ from .compliance import (Employee, TdsDeduction, compliance_calendar,
                          gstr1_summary, gstr3b_summary, payroll_register,
                          tds_register)
 from .core import GeneralLedger, format_money, money
-from .ocr import capture_vendor_invoice, extract_text, parse_invoice_text
+from .ocr import capture_and_post, extract_text
 from .ratios import compute_ratios
 from .reporting import mis_pack
 from .statements import financial_statements, render_statements_text
@@ -171,16 +171,18 @@ const views = {
       <p>Image or text file. OCR extracts vendor, GSTIN, invoice number,
       taxable value and GST, creates the vendor if new, registers the
       purchase invoice, and drafts the journal. Low-confidence captures
-      are flagged for review before posting.</p>
+      are not saved until you review and post them below.</p>
       <input type="file" id="ocrfile">
       <select id="engine"><option value="auto">Auto engine</option>
       <option value="lighton">LightOnOCR-2</option>
       <option value="tesseract">Tesseract</option></select>
       <button class="primary" onclick="uploadOcr()">Capture invoice</button>
       <div id="ocrresult"></div></div>
-      <div class="card"><h3>Or paste invoice text</h3>
+      <div class="card"><h3>Review or paste invoice text</h3>
       <textarea id="ocrtext" rows="8" style="width:96%"></textarea><br>
-      <button class="primary" onclick="pasteOcr()">Capture from text</button></div>`;
+      <button class="primary" onclick="pasteOcr()">Capture from text</button>
+      <button onclick="pasteOcr(true)">Post after review</button>
+      <div id="ocrtextresult"></div></div>`;
   },
   async statements(el) {
     const s = await api("/api/statements");
@@ -282,18 +284,22 @@ async function uploadOcr() {
     if (!res.ok) throw new Error(data.error);
     document.getElementById("ocrresult").innerHTML =
       "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
-    msg(data.needs_review
-      ? "Captured — review needed before posting."
-      : "Captured and posted.");
+    if (!data.journal_posted) ocrtext.value = data.text;
+    msg(data.journal_posted ? "Captured and posted."
+      : "Not saved yet — check the text below, then Post after review.");
   } catch (e) { msg(e.message, false); }
 }
-async function pasteOcr() {
+async function pasteOcr(post=false) {
   try {
     const data = await api("/api/ocr-text", {method: "POST",
-      body: JSON.stringify({text: ocrtext.value})});
-    msg(data.needs_review ? "Captured — review needed."
-                          : "Captured and posted.");
-    show("invoices");
+      body: JSON.stringify({text: ocrtext.value, post})});
+    if (data.journal_posted) {
+      msg("Captured and posted.");
+      return show("invoices");
+    }
+    document.getElementById("ocrtextresult").innerHTML =
+      "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
+    msg("Not saved yet — check the details, then Post after review.");
   } catch (e) { msg(e.message, false); }
 }
 async function addEmployee() {
@@ -563,21 +569,15 @@ class Handler(BaseHTTPRequestHandler):
                     "challan_due_date":
                         deduction.challan_due_date.isoformat()})
             if parsed.path == "/api/ocr-text":
-                return self._capture_and_maybe_post(payload["text"])
+                return self._capture_and_maybe_post(
+                    payload["text"], force=payload.get("post") is True)
             return self._send(404, {"error": "Not found."})
         except Exception as error:
             return self._send(400, {"error": str(error)})
 
-    def _capture_and_maybe_post(self, text: str):
-        store = self.store
-        subledger = store.subledger()
-        result = capture_vendor_invoice(subledger, text)
-        store.save_subledger(subledger)
-        posted = False
-        if not result["parse"]["needs_review"]:
-            store.post_journal(result["journal"])
-            posted = True
-        return self._send(201, {
+    def _capture_and_maybe_post(self, text: str, force: bool = False):
+        result = capture_and_post(self.store, text, force=force)
+        return self._send(201 if result["posted"] else 200, {
             "vendor": result["party"].name,
             "created_vendor": result["created_vendor"],
             "invoice_number": result["invoice"].invoice_number,
@@ -585,7 +585,8 @@ class Handler(BaseHTTPRequestHandler):
             "confidence_percent": result["parse"]["confidence_percent"],
             "warnings": result["parse"]["warnings"],
             "needs_review": result["parse"]["needs_review"],
-            "journal_posted": posted,
+            "journal_posted": result["posted"],
+            "text": text,
         })
 
     def _handle_ocr_upload(self, query: dict):
@@ -599,7 +600,8 @@ class Handler(BaseHTTPRequestHandler):
                 header, _, data = part.partition(b"\r\n\r\n")
                 for token in header.split(b";"):
                     if b"filename=" in token:
-                        filename = token.split(b"=", 1)[1].strip(
+                        filename = token.split(b"=", 1)[1].split(
+                            b"\r\n", 1)[0].strip(
                             b' "\r\n').decode(errors="replace")
                 file_bytes = data.rstrip(b"\r\n-")
             elif b'name="engine"' in part:

@@ -221,7 +221,8 @@ def capture_vendor_invoice(
     taxable = parsed["taxable_value"]
     gst_rate = (parsed["tax_amount"] / taxable * 100) if taxable else ZERO
     invoice = Invoice(
-        invoice_id=f"PI-OCR-{parsed['invoice_number'] or 'UNKNOWN'}",
+        invoice_id=f"PI-OCR-{party.party_id}-"
+                   f"{parsed['invoice_number'] or 'UNKNOWN'}",
         party_id=party.party_id,
         invoice_type="purchase",
         invoice_number=parsed["invoice_number"] or "UNKNOWN",
@@ -247,3 +248,32 @@ def capture_vendor_invoice(
         "journal": journal,
         "parse": parsed,
     }
+
+
+def _drop_unposted_capture(store, subledger: Subledger, text: str) -> None:
+    """Version 1.6.0 saved flagged invoices without their journal, which
+    then blocked re-capture as duplicates. Forget such a leftover."""
+    parsed = parse_invoice_text(text)
+    vendor = (subledger.find_party_by_gstin(parsed["vendor_gstin"])
+              or subledger.find_party_by_name(parsed["vendor_name"]))
+    # 1.6.0 ids had no vendor part.
+    invoice = subledger.invoices.get(f"PI-OCR-{parsed['invoice_number']}")
+    if (vendor and invoice and invoice.party_id == vendor.party_id
+            and not invoice.amount_paid
+            and not any(row["entry_id"] == f"JE-{invoice.invoice_id}"
+                        for row in store.data["journal"])):
+        del subledger.invoices[invoice.invoice_id]
+
+
+def capture_and_post(store, text: str, force: bool = False) -> dict:
+    """Capture an invoice into the store: the invoice and its journal are
+    saved together or not at all. A capture needing review is only
+    previewed unless force is True. Adds "posted" to the result."""
+    subledger = store.subledger()
+    _drop_unposted_capture(store, subledger, text)
+    result = capture_vendor_invoice(subledger, text)
+    result["posted"] = force or not result["parse"]["needs_review"]
+    if result["posted"]:
+        store.post_journal(result["journal"])  # validates; may raise
+        store.save_subledger(subledger)
+    return result

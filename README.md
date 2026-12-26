@@ -29,7 +29,7 @@ python -m open_ledger statements examples/chart_of_accounts.csv examples/journal
 | `tools/` | Trial-balance validator and two-list reconciler CLIs |
 | `templates/` + `power-query/` | Excel-ready templates, reusable Power Query functions, and `Open_Ledger_Toolkit_Workbook.xlsx` — an 11-sheet workbook with live formulas, validation, and conditional formatting (yellow = input, blue = formula) |
 
-46 unit tests cover the suite: `python -m unittest discover -s tests`
+53 unit tests cover the suite: `python -m unittest discover -s tests`
 
 Generate a management dashboard from the example books:
 

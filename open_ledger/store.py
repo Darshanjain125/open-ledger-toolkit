@@ -25,14 +25,26 @@ DEFAULT_CHART = [
     ("2201", "Trade payables", "liability", "Trade payables"),
     ("2251", "GST output tax payable", "liability",
      "Other current liabilities"),
+    ("2261", "PF payable", "liability", "Other current liabilities"),
+    ("2262", "ESI payable", "liability", "Other current liabilities"),
+    ("2263", "Professional tax payable", "liability",
+     "Other current liabilities"),
+    ("2264", "TDS payable", "liability", "Other current liabilities"),
+    ("2265", "Salary payable", "liability", "Other current liabilities"),
     ("3001", "Revenue", "revenue", "Revenue"),
     ("3101", "Operating expenses", "expense", "Other expenses"),
+    ("3201", "Salaries and wages", "expense", "Employee benefits expense"),
 ]
 
 
 class Store:
     def __init__(self, path: Path | str = "open_ledger_data.json"):
         self.path = Path(path)
+        default_chart = [
+            {"account_code": code, "account_name": name,
+             "account_type": kind, "reporting_group": group}
+            for code, name, kind, group in DEFAULT_CHART
+        ]
         self.data = {
             "settings": {
                 "company_name": "My Company",
@@ -40,11 +52,7 @@ class Store:
                 "company_state": "27",
                 "framework": "ind-as",
             },
-            "chart": [
-                {"account_code": code, "account_name": name,
-                 "account_type": kind, "reporting_group": group}
-                for code, name, kind, group in DEFAULT_CHART
-            ],
+            "chart": default_chart,
             "subledger": Subledger().to_dict(),
             "journal": [],
             "employees": [],
@@ -53,6 +61,10 @@ class Store:
         if self.path.exists():
             loaded = json.loads(self.path.read_text(encoding="utf-8"))
             self.data.update(loaded)
+            # Data files from older versions lack newer default accounts.
+            known = {row["account_code"] for row in self.data["chart"]}
+            self.data["chart"] += [row for row in default_chart
+                                   if row["account_code"] not in known]
 
     # ------------------------------------------------------------ helpers
     @property

@@ -391,6 +391,27 @@ class StatementsTests(unittest.TestCase):
         self.assertIn("Equity share capital", text)
 
 
+class TaxGroupMappingTests(unittest.TestCase):
+    def _sheet(self, group):
+        from open_ledger.statements import schedule_iii_balance_sheet
+        ledger = GeneralLedger(ChartOfAccounts([
+            Account("1", "Tax asset", "asset", group),
+            Account("2", "Capital", "equity", "Share capital")]))
+        ledger.post(JournalEntry("J1", date(2026, 4, 1), [
+            JournalLine("1", debit=D("100")),
+            JournalLine("2", credit=D("100"))]))
+        return schedule_iii_balance_sheet(ledger)
+
+    def test_deferred_tax_asset_stays_on_balance_sheet(self):
+        sheet = self._sheet("Deferred tax assets")
+        self.assertTrue(sheet["balanced"])
+        self.assertEqual(sheet["unmapped_groups"], {})
+
+    def test_profit_and_loss_line_reported_as_unmapped(self):
+        self.assertEqual(self._sheet("Tax recoverable")["unmapped_groups"],
+                         {"Tax recoverable": D("100.00")})
+
+
 class ImporterTests(unittest.TestCase):
     HDFC = """HDFC BANK Ltd.,Account Statement
 Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance
@@ -612,6 +633,84 @@ Grand Total: 59,000.00
 
 
 class StoreTests(unittest.TestCase):
+    FLAGGED = ("Acme Supplies\nInvoice No: A-100\nTaxable Value: 100.00\n"
+               "CGST: 9.00\nSGST: 9.00\nTotal: 118.00\n")
+
+    def setUp(self):
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "data.json"
+
+    def test_flagged_capture_saved_only_when_forced(self):
+        from open_ledger.ocr import capture_and_post
+        from open_ledger.store import Store
+        self.assertFalse(capture_and_post(
+            Store(self.path), self.FLAGGED)["posted"])
+        store = Store(self.path)
+        self.assertEqual(store.subledger().invoices, {})
+        self.assertTrue(capture_and_post(
+            store, self.FLAGGED, force=True)["posted"])
+        reloaded = Store(self.path)
+        self.assertEqual(len(reloaded.subledger().invoices), 1)
+        self.assertEqual(len(reloaded.journal_entries()), 1)
+        with self.assertRaises(ValueError):  # genuine duplicate
+            capture_and_post(reloaded, self.FLAGGED, force=True)
+
+    def test_capture_stranded_by_1_6_0_can_be_posted(self):
+        from open_ledger.ocr import capture_and_post, capture_vendor_invoice
+        from open_ledger.store import Store
+        store = Store(self.path)
+        sub = store.subledger()
+        invoice = capture_vendor_invoice(sub, self.FLAGGED)["invoice"]
+        del sub.invoices[invoice.invoice_id]
+        invoice.invoice_id = "PI-OCR-A-100"  # 1.6.0 id format
+        sub.invoices[invoice.invoice_id] = invoice
+        store.save_subledger(sub)
+        capture_and_post(store, self.FLAGGED, force=True)
+        self.assertEqual(len(store.subledger().invoices), 1)
+        self.assertEqual(len(store.subledger().parties), 1)
+        self.assertEqual(len(store.journal_entries()), 1)
+
+    def test_two_vendors_can_share_an_invoice_number(self):
+        from open_ledger.ocr import capture_and_post
+        from open_ledger.store import Store
+        store = Store(self.path)
+        capture_and_post(store, self.FLAGGED, force=True)
+        capture_and_post(store, self.FLAGGED.replace("Acme", "Zenith"),
+                         force=True)
+        self.assertEqual(len(store.subledger().invoices), 2)
+        self.assertEqual(len(store.journal_entries()), 2)
+
+    def test_posted_1_6_0_invoice_still_blocks_duplicates(self):
+        from open_ledger.ocr import capture_and_post, capture_vendor_invoice
+        from open_ledger.store import Store
+        store = Store(self.path)
+        sub = store.subledger()
+        invoice = capture_vendor_invoice(sub, self.FLAGGED)["invoice"]
+        del sub.invoices[invoice.invoice_id]
+        invoice.invoice_id = "PI-OCR-A-100"
+        sub.invoices[invoice.invoice_id] = invoice
+        store.post_journal(sub.invoice_journal(invoice))
+        store.save_subledger(sub)
+        with self.assertRaises(ValueError):
+            capture_and_post(store, self.FLAGGED, force=True)
+
+    def test_payroll_posts_to_default_and_older_charts(self):
+        from open_ledger.compliance import (
+            Employee, payroll_journal, payroll_register)
+        from open_ledger.store import Store
+        store = Store(self.path)
+        store.data["chart"] = [row for row in store.data["chart"]
+                               if row["account_code"] < "2261"]
+        store.save()
+        register = payroll_register([
+            Employee("E1", "Asha", D("18000"), monthly_tds=D("500"))],
+            "2026-12")
+        upgraded = Store(self.path)
+        upgraded.post_journal(payroll_journal(register, date(2026, 12, 31)))
+        self.assertEqual(len(upgraded.journal_entries()), 1)
+
     def test_store_round_trip(self):
         import tempfile
         from pathlib import Path

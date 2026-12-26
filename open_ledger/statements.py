@@ -78,6 +78,10 @@ PL_STRUCTURE = [
 # Default reporting-group -> Schedule III line guesses (case-insensitive,
 # substring match, first hit wins). Override with an explicit mapping.
 DEFAULT_GROUP_MAP = [
+    ("deferred tax asset", "Deferred tax assets (net)"),
+    ("deferred tax liabilit", "Deferred tax liabilities (net)"),
+    ("current tax asset", "Current tax assets (net)"),
+    ("current tax liabilit", "Current tax liabilities (net)"),
     ("capital work", "Capital work-in-progress"),
     ("intangible", "Intangible assets"),
     ("property", "Property, plant and equipment"),
@@ -125,6 +129,10 @@ def _map_group(group: str, mapping: dict[str, str] | None) -> str | None:
     return None
 
 
+_BALANCE_SHEET_LINES = {
+    line for line, section in BALANCE_SHEET_STRUCTURE if section}
+
+
 def _presented_balances(ledger: GeneralLedger) -> dict[str, Decimal]:
     """Reporting-group totals on their normal presentation side, with
     current-year profit added to Other equity."""
@@ -146,7 +154,7 @@ def schedule_iii_balance_sheet(
     unmapped: dict[str, Decimal] = {}
     for group, amount in groups.items():
         line = _map_group(group, mapping)
-        if line is None:
+        if line not in _BALANCE_SHEET_LINES:
             unmapped[group] = amount
         else:
             line_amounts[line] = line_amounts.get(line, ZERO) + amount

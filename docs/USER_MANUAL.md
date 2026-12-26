@@ -2,7 +2,7 @@
 
 *Written for non-technical users. No programming knowledge needed.
 This manual is updated with every release — see "What's new" at the end.
-Current version: 1.6.0.*
+Current version: 1.6.1.*
 
 ---
 
@@ -183,14 +183,20 @@ In the web page, open **Invoices**:
    (Debit Expense, Debit GST input credit, Credit Payables) is
    **posted automatically when the capture is clean**.
 5. If anything looks doubtful — amounts not reconciling, missing GSTIN,
-   low confidence — the entry is **drafted but not posted** and flagged
-   for your review. Duplicate invoices are blocked automatically.
+   low confidence — **nothing is saved yet**. The text that was read
+   appears in the **Review or paste invoice text** box. Compare it with
+   the invoice, correct any mistakes, then click **Post after review**.
+   Duplicate invoices are blocked automatically.
 
 ### Option B — command prompt
 ```
 python -m open_ledger ocr-invoice C:\invoices\supplier1.png
 ```
-Add `--post` only after you have checked a flagged capture.
+If the capture is flagged, nothing is saved. Check the figures shown, then
+run the same command again with `--post` at the end:
+```
+python -m open_ledger ocr-invoice C:\invoices\supplier1.png --post
+```
 
 ### Which OCR engine is used?
 - **LightOnOCR-2** (recommended for scans/photos): a modern AI OCR model.
@@ -348,7 +354,7 @@ Ind AS conversion adjustments if applicable; archive the data file.
 | Other device cannot connect on LAN | Check both devices are on the same network, Windows Firewall allowed Python, you used `--lan`, the correct IP, and the token. |
 | Invalid GSTIN error | GSTIN must be 15 characters like `27ABCDE1234F1Z5`. Check for typos, especially O vs 0 and I vs 1. |
 | OCR says dependencies missing | Run `pip install "open-ledger-toolkit[ocr]"` for LightOnOCR-2, or install Tesseract (Section 6). |
-| OCR capture flagged for review | Amounts did not reconcile or fields were missing. Check the invoice, correct the master/invoice, then post. This is the system protecting your books. |
+| OCR capture flagged for review | Amounts did not reconcile or fields were missing. Nothing has been saved. Check the figures against the invoice, then click **Post after review** in the web page, or repeat the command with `--post` (Section 6). This is the system protecting your books. |
 | Duplicate invoice blocked | The same invoice number already exists for that vendor — almost always a double upload. Check the Invoices tab. |
 | Journal does not balance | Debits must equal credits for every entry; the error message names the entry. |
 | I changed framework and numbers look same | The toggle changes presentation; numeric differences come from conversion adjustments (Section 7). |
@@ -373,6 +379,12 @@ exact error message and what you typed. Never attach real company data.
 
 ## 14. What's new (manual updated every release)
 
+- **1.6.1** — Fixes. Flagged OCR invoices can now be posted after
+  review, from the web page or with `--post`; until then nothing is saved.
+  If version 1.6.0 left one stuck, capture it again and post it. Deferred
+  tax and current tax balances now appear on the Schedule III balance
+  sheet. Two vendors can now use the same invoice number. The default chart of accounts now includes the payroll accounts;
+  existing data files gain them automatically.
 - **1.6.0** — Payroll register with PF/ESI/PT/TDS and payslips, GSTR-1
   and GSTR-3B workings from the subledger, TDS deduction register with
   challan due dates and overdue flags, compliance calendar, new

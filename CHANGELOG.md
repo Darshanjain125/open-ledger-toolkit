@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.1 - 2026-12-26
+
+Bug fixes.
+
+- Fixed: OCR captures flagged for review could never be posted. The invoice and its journal are now saved together, only once posted (`ocr-invoice --post`, or "Post after review" in the web UI); invoices left stuck by 1.6.0 can be captured again
+- Fixed: deferred/current tax groups were mapped to the P&L "Tax expense" line and vanished from the Schedule III balance sheet; any balance-sheet group mapped to a non-balance-sheet line is now reported as unmapped
+- Fixed: payroll accounts (2261-2265, 3201) added to the default chart, and to existing data files on load
+- Fixed: uploading a text-file invoice in the web UI was treated as an image and failed
+- Fixed: two vendors using the same invoice number no longer collide in OCR capture; OCR invoice ids now include the vendor id
+- `open_ledger_data.json` added to `.gitignore`
+
 ## 1.6.0 - 2026-12-26
 
 Payroll, GST return workings, and TDS tracking.
