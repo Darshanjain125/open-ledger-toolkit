@@ -155,6 +155,21 @@ def main(argv: list[str] | None = None) -> int:
                             help="CSV with item,amount columns")
     standards_cmd = sub.add_parser(
         "standards", help="list every Ind AS and system support")
+    serve_cmd = sub.add_parser("serve", help="local web UI")
+    serve_cmd.add_argument("--lan", action="store_true",
+                           help="allow other devices on the local network")
+    serve_cmd.add_argument("--port", type=int, default=8765)
+    serve_cmd.add_argument("--data", default="open_ledger_data.json")
+    serve_cmd.add_argument("--token", default="",
+                           help="access token (recommended with --lan)")
+    ocr_cmd = sub.add_parser("ocr-invoice",
+                             help="capture a vendor invoice via OCR")
+    ocr_cmd.add_argument("file", type=Path)
+    ocr_cmd.add_argument("--engine", default="auto",
+                         choices=["auto", "lighton", "tesseract"])
+    ocr_cmd.add_argument("--data", default="open_ledger_data.json")
+    ocr_cmd.add_argument("--post", action="store_true",
+                         help="post the journal even if review is flagged")
 
     args = parser.parse_args(argv)
     try:
@@ -277,7 +292,37 @@ def main(argv: list[str] | None = None) -> int:
                       f"System: {row['system_support']}")
             print(f"\n{len(registry())} standards registered.")
             return 0
-    except (ValueError, OSError) as error:
+        if args.command == "serve":
+            from .web import serve
+            serve(host="0.0.0.0" if args.lan else "127.0.0.1",
+                  port=args.port, data_path=args.data, token=args.token)
+            return 0
+        if args.command == "ocr-invoice":
+            from .ocr import capture_vendor_invoice, extract_text
+            from .store import Store
+            store = Store(args.data)
+            extracted = extract_text(args.file, args.engine)
+            subledger = store.subledger()
+            result = capture_vendor_invoice(subledger, extracted["text"])
+            store.save_subledger(subledger)
+            parsed = result["parse"]
+            print(f"Engine: {extracted['engine']}")
+            print(f"Vendor: {result['party'].name} "
+                  f"({'created in master' if result['created_vendor'] else 'matched in master'})")
+            print(f"Invoice: {result['invoice'].invoice_number}  "
+                  f"Total: {format_money(result['invoice'].total)}")
+            print(f"Confidence: {parsed['confidence_percent']}%")
+            for warning in parsed["warnings"]:
+                print(f"  WARNING: {warning}")
+            if parsed["needs_review"] and not args.post:
+                print("Journal drafted but NOT posted (review needed). "
+                      "Re-run with --post after checking, or post from "
+                      "the web UI.")
+            else:
+                store.post_journal(result["journal"])
+                print("Journal posted to the books.")
+            return 0
+    except (ValueError, OSError, RuntimeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
     return 2

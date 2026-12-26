@@ -7,7 +7,7 @@ Modules:
     consolidation group aggregation, intercompany, NCI, goodwill
 """
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 
 from .core import (  # noqa: F401
     Account,
