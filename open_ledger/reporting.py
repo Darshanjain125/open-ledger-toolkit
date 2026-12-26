@@ -141,14 +141,21 @@ def kpi_pack(ledger: GeneralLedger, monthly: list[dict]) -> dict:
     pnl = ledger.profit_and_loss()
     sheet = ledger.balance_sheet()
     revenue = pnl["total_revenue"]
+    def _is_non_current(account) -> bool:
+        text = f"{account.reporting_group} {account.name}".lower()
+        return any(word in text for word in (
+            "non-current", "property", "plant", "equipment", "intangible",
+            "capital work", "long-term", "deferred tax",
+        ))
+
     current_assets = sum(
-        (v for k, v in sheet["assets"].items() if "current" in k.lower()
-         and "non-current" not in k.lower()),
+        (ledger.balance(a.code) for a in ledger.chart
+         if a.account_type == "asset" and not _is_non_current(a)),
         ZERO,
     )
-    current_liabilities = sum(
-        (v for k, v in sheet["liabilities"].items()
-         if "current" in k.lower() and "non-current" not in k.lower()),
+    current_liabilities = -sum(
+        (ledger.balance(a.code) for a in ledger.chart
+         if a.account_type == "liability" and not _is_non_current(a)),
         ZERO,
     )
     cash = sum(

@@ -31,7 +31,9 @@ from .core import (
     load_journal_csv,
 )
 from .finance import break_even, irr, loan_amortisation, npv
+from .importers import parse_bank_statement_file, write_normalised_csv
 from .reporting import mis_pack, render_html_dashboard
+from .statements import financial_statements, render_statements_html, render_statements_text
 
 
 def _print_statements(ledger: GeneralLedger) -> None:
@@ -124,6 +126,23 @@ def main(argv: list[str] | None = None) -> int:
     report.add_argument("journal", type=Path)
     report.add_argument("--company", default="Company")
     report.add_argument("--out", type=Path, default=Path("dashboard.html"))
+    fs = sub.add_parser("financial-statements",
+                        help="Schedule III statements with comparatives")
+    fs.add_argument("chart", type=Path)
+    fs.add_argument("journal", type=Path)
+    fs.add_argument("--previous", type=Path, default=None,
+                    help="previous-period journal CSV for comparatives")
+    fs.add_argument("--company", default="Company")
+    fs.add_argument("--division", type=int, default=2, choices=[1, 2, 3])
+    fs.add_argument("--shares", default=None,
+                    help="shares outstanding, for basic EPS")
+    fs.add_argument("--out", type=Path, default=None,
+                    help="also write an HTML copy to this file")
+    bank = sub.add_parser("import-bank",
+                          help="normalise a bank-statement CSV")
+    bank.add_argument("statement", type=Path)
+    bank.add_argument("--out", type=Path, default=None,
+                      help="write normalised CSV to this file")
 
     args = parser.parse_args(argv)
     try:
@@ -174,6 +193,43 @@ def main(argv: list[str] | None = None) -> int:
                 render_html_dashboard(pack, args.company), encoding="utf-8"
             )
             print(f"Dashboard written to {args.out}")
+            return 0
+        if args.command == "financial-statements":
+            chart = ChartOfAccounts.from_csv(args.chart)
+            current = GeneralLedger(chart)
+            current.post_many(load_journal_csv(args.journal))
+            previous = None
+            if args.previous:
+                previous = GeneralLedger(chart)
+                previous.post_many(load_journal_csv(args.previous))
+            statements = financial_statements(
+                current, previous, division=args.division,
+                shares_outstanding=(
+                    Decimal(args.shares) if args.shares else None),
+            )
+            print(render_statements_text(statements, args.company))
+            if args.out:
+                args.out.write_text(
+                    render_statements_html(statements, args.company),
+                    encoding="utf-8")
+                print(f"\nHTML statements written to {args.out}")
+            return 0
+        if args.command == "import-bank":
+            result = parse_bank_statement_file(args.statement)
+            print(f"Detected layout: {result['bank']}")
+            print(f"Transactions: {result['count']}")
+            print(f"Total debits: {format_money(result['total_debits'])}")
+            print(f"Total credits: {format_money(result['total_credits'])}")
+            if result["closing_balance"] is not None:
+                print(f"Closing balance: "
+                      f"{format_money(result['closing_balance'])}")
+            for txn in result["transactions"]:
+                print(f"  {txn['date']}  {txn['reference']:<14} "
+                      f"{format_money(txn['amount']):>14}  "
+                      f"{txn['description'][:48]}")
+            if args.out:
+                write_normalised_csv(result["transactions"], args.out)
+                print(f"Normalised CSV written to {args.out}")
             return 0
     except (ValueError, OSError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
