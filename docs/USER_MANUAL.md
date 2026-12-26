@@ -2,7 +2,7 @@
 
 *Written for non-technical users. No programming knowledge needed.
 This manual is updated with every release — see "What's new" at the end.
-Current version: 1.5.0.*
+Current version: 1.6.0.*
 
 ---
 
@@ -257,6 +257,42 @@ MIS chart, statements, and cash flow that you can email to management.
 
 ---
 
+## 8A. Payroll, GST workings, and TDS tracking
+
+Open the **Payroll · GST · TDS** tab in the web page.
+
+**Payroll:** add each employee with monthly gross salary and monthly TDS.
+The register calculates PF (12% of basic, wage ceiling applied), ESI
+(0.75% employee / 3.25% employer, only up to the wage ceiling),
+professional tax, net pay, and cost to company. Payslips can be
+generated per employee; the payroll journal balances automatically.
+
+**GST workings:** from your sales and purchase invoices the system
+prepares a GSTR-1 summary (B2B vs B2C, rate-wise) and a GSTR-3B summary
+(outward tax, input tax credit, net cash payable after set-off) for the
+month. Command prompt version:
+
+```
+python -m open_ledger gst-summary --month 2026-12
+```
+
+**TDS tracking:** record each deduction (deductee, PAN, section like
+194C/194J, amount paid). The system applies the section's default rate,
+shows the challan due date (7th of next month; 30 April for March),
+and flags overdue deposits. Quarterly return due dates are in the
+compliance calendar:
+
+```
+python -m open_ledger compliance-calendar 2027
+```
+
+**Important:** rates, ceilings, and due dates change by government
+notification. The system prepares workings with overridable defaults —
+always verify current law before paying or filing. It does not file
+returns for you.
+
+---
+
 ## 9. Excel workbook
 
 Open `templates/Open_Ledger_Toolkit_Workbook.xlsx` in Excel. Yellow cells
@@ -295,6 +331,8 @@ Ind AS conversion adjustments if applicable; archive the data file.
 | List all Ind AS | `python -m open_ledger standards` |
 | Bank statement import | `python -m open_ledger import-bank statement.csv` |
 | Loan EMI | `python -m open_ledger emi 100000 12 12` |
+| GST workings for a month | `python -m open_ledger gst-summary --month 2026-12` |
+| Compliance due dates | `python -m open_ledger compliance-calendar 2027` |
 | Run tests | `python -m unittest discover -s tests` |
 
 ---
@@ -335,6 +373,10 @@ exact error message and what you typed. Never attach real company data.
 
 ## 14. What's new (manual updated every release)
 
+- **1.6.0** — Payroll register with PF/ESI/PT/TDS and payslips, GSTR-1
+  and GSTR-3B workings from the subledger, TDS deduction register with
+  challan due dates and overdue flags, compliance calendar, new
+  Payroll · GST · TDS web tab.
 - **1.5.0** — Customer/vendor master and invoice subledger, revenue
   invoice creation with printable GST invoice, vendor-invoice OCR
   (LightOnOCR-2 / Tesseract / text) with auto vendor creation, duplicate
