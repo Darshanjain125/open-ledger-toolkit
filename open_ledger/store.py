@@ -404,7 +404,7 @@ class Store:
         subledger = self.subledger()
         invoice = subledger.invoices.get(row.get("invoice_id") or "")
         if invoice is None and entry_id.startswith("JE-"):
-            invoice = subledger.invoices.get(entry_id[3:])  # before 1.7.0
+            invoice = subledger.invoices.get(entry_id[3:])  # before 1.8.0
         if invoice is not None:
             if row.get("payment_amount"):
                 invoice.amount_paid -= money(row["payment_amount"])

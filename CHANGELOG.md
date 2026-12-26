@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 - 2026-12-26
 
 Voucher entry, document types, a full Schedule III pack, and a new web UI.
 
@@ -16,6 +16,13 @@ Voucher entry, document types, a full Schedule III pack, and a new web UI.
 - Fixed: trade payables KPI included GST, PF and salary payable
 - Fixed: OCR invoices with IGST were split into CGST/SGST; rounding the GST rate could change the invoice total
 - Security: the server refuses requests made by other web sites; data file is written atomically
+
+## 1.7.0 - 2026-12-26
+
+Modern dashboard UI refresh. Replaced by the 1.8.0 web UI.
+
+- Web UI redesigned with left sidebar navigation, KPI cards and a responsive layout
+- Known issue, fixed in 1.8.0: the 1.6.1 fixes to OCR capture in the web UI were missing from this release
 
 ## 1.6.1 - 2026-12-26
 

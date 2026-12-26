@@ -2,7 +2,7 @@
 
 *Written for non-technical users. No programming knowledge needed.
 This manual is updated with every release — see "What's new" at the end.
-Current version: 1.6.1.*
+Current version: 1.8.0.*
 
 ---
 
@@ -482,7 +482,7 @@ exact error message and what you typed. Never attach real company data.
 
 ## 14. What's new (manual updated every release)
 
-- **Unreleased** — New web page design with a side menu. You can now pass
+- **1.8.0** — New web page design with a side menu. You can now pass
   entries (vouchers), reverse them, and maintain document types and the
   chart of accounts. Purchase invoices, receipts and payments. Schedule III
   statements with last year's figures, cash flow, changes in equity and
@@ -492,6 +492,9 @@ exact error message and what you typed. Never attach real company data.
   equipment was shown under operating cash flow; bank charges and bank
   loans were counted as cash; IGST on scanned invoices was treated as
   CGST and SGST.
+- **1.7.0** — Web page redesigned with a side menu (replaced by the
+  1.8.0 design). In this version, scanned invoices flagged for review
+  could not be posted from the web page; 1.8.0 fixes this.
 - **1.6.1** — Fixes. Flagged OCR invoices can now be posted after
   review, from the web page or with `--post`; until then nothing is saved.
   If version 1.6.0 left one stuck, capture it again and post it. Deferred
