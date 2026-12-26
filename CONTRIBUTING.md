@@ -20,3 +20,10 @@ Thank you for improving Open Ledger Toolkit.
 1. Fork the repository and create a branch.
 2. Make your change; run `python -m unittest discover -s tests` if you touched the validator.
 3. Open a pull request describing the accounting problem your change solves.
+
+
+## Documentation rule
+
+Every new feature must update `docs/USER_MANUAL.md` (including its
+"What's new" section) in the same change, in language a non-technical
+user can follow, with exact commands and troubleshooting notes.

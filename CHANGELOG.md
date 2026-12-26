@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 - 2026-12-26
+
+Subledgers, OCR invoice capture, revenue invoices, local web UI, user manual.
+
+- New `open_ledger/subledger.py`: customer/vendor master (GSTIN/PAN validation, credit days/limits, opening balances), sales/purchase invoice registers, payment allocation, outstanding ageing, control totals, journal generation, printable GST revenue invoice (CGST/SGST vs IGST by state)
+- New `open_ledger/ocr.py`: vendor-invoice capture with pluggable engines — LightOnOCR-2-1B via Transformers (optional `[ocr]` extra, Apache-2.0 model), Tesseract fallback, text fallback; field extraction (vendor, GSTIN, number/date, taxable, CGST/SGST/IGST, total) with confidence scoring, reconciliation validation, auto vendor creation, duplicate blocking, review flags before posting
+- New `open_ledger/web.py` + `store.py`: zero-dependency local web UI (dashboard, parties, invoices, OCR upload, statements, ratios, Indian GAAP ⇄ Ind AS toggle switch), LAN mode with token, JSON data store
+- CLI: `serve [--lan] [--token]`, `ocr-invoice FILE [--engine] [--post]`
+- `docs/USER_MANUAL.md`: very detailed non-technical manual (installation, commands, daily routine, troubleshooting); CONTRIBUTING now requires updating it with every feature
+- 43 unit tests total, all passing
+
 ## 1.4.0 - 2026-12-26
 
 Ind AS coverage, framework toggle, and the full ratio library.

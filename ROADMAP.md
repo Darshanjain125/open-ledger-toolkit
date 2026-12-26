@@ -11,6 +11,8 @@ statement, KPIs, and a monthly MIS with dashboards — without an ERP licence.
 - [x] Excel workbook with live formulas, validation, conditional formatting (v1.1.0)
 - [x] Reporting pack: monthly MIS, cash-flow summary, KPI pack, self-contained HTML dashboard, Excel MIS dashboard sheet with chart (v1.2.0)
 - [x] Schedule III statements with comparatives + bank-statement importers with auto-matching (v1.3.0)
+- [x] Ind AS registry + GAAP/Ind AS toggle + 48 ratios (v1.4.0)
+- [x] Subledgers, OCR invoice capture, revenue invoices, local web UI, user manual (v1.5.0)
 
 ## Next — statements & MIS depth
 - [x] Schedule III Division I / II / III statement formats (v1.3.0); notes-to-accounts scaffolding still to come
@@ -21,7 +23,7 @@ statement, KPIs, and a monthly MIS with dashboards — without an ERP licence.
 - [ ] PDF reporting pack export
 
 ## Next — subledgers & data in
-- [ ] Sales/purchase invoice registers feeding receivables/payables ageing
+- [x] Sales/purchase invoice registers feeding receivables/payables ageing (v1.5.0)
 - [x] Bank-statement importers (HDFC/ICICI/SBI/Axis/Kotak/generic CSV layouts) with auto-matching (v1.3.0)
 - [ ] Payroll register (monthly, employee-wise) feeding journals
 - [ ] Fixed-asset register import and depreciation journal generation
@@ -30,7 +32,7 @@ statement, KPIs, and a monthly MIS with dashboards — without an ERP licence.
 ## Later — platform
 - [ ] Multi-company / multi-currency books with revaluation journals
 - [ ] Audit trail: who changed what, entry approval workflow
-- [ ] Local web UI over the same library (no cloud, data stays on your machine)
+- [x] Local web UI over the same library, LAN-controllable with token (v1.5.0)
 - [ ] Importers for Tally / common ERP exports
 - [ ] Forecast & scenario MIS (rolling 12-month)
 
