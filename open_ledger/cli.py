@@ -33,6 +33,8 @@ from .core import (
 from .finance import break_even, irr, loan_amortisation, npv
 from .importers import parse_bank_statement_file, write_normalised_csv
 from .reporting import mis_pack, render_html_dashboard
+from .ratios import compute_ratios, load_ratio_inputs_csv, render_ratios_text
+from .standards import convert_books, load_adjustments_csv, registry
 from .statements import financial_statements, render_statements_html, render_statements_text
 
 
@@ -143,6 +145,16 @@ def main(argv: list[str] | None = None) -> int:
     bank.add_argument("statement", type=Path)
     bank.add_argument("--out", type=Path, default=None,
                       help="write normalised CSV to this file")
+    fs.add_argument("--framework", default="ind-as",
+                    choices=["ind-as", "indian-gaap"],
+                    help="reporting framework toggle")
+    fs.add_argument("--adjustments", type=Path, default=None,
+                    help="conversion adjustments CSV to toggle frameworks")
+    ratios_cmd = sub.add_parser("ratios", help="full ratio library")
+    ratios_cmd.add_argument("inputs", type=Path,
+                            help="CSV with item,amount columns")
+    standards_cmd = sub.add_parser(
+        "standards", help="list every Ind AS and system support")
 
     args = parser.parse_args(argv)
     try:
@@ -202,6 +214,26 @@ def main(argv: list[str] | None = None) -> int:
             if args.previous:
                 previous = GeneralLedger(chart)
                 previous.post_many(load_journal_csv(args.previous))
+            if args.adjustments:
+                target = ("indian-gaap" if args.framework == "indian-gaap"
+                          else "ind-as")
+                source = ("ind-as" if target == "indian-gaap"
+                          else "indian-gaap")
+                conversion = convert_books(
+                    chart, load_journal_csv(args.journal),
+                    load_adjustments_csv(args.adjustments),
+                    from_framework=source, to_framework=target)
+                current = conversion["converted_ledger"]
+                bridge = conversion["profit_bridge"]
+                print(f"Framework toggle: {source} -> {target}")
+                print(f"  Profit as per {source}: "
+                      f"{format_money(bridge[f'profit_as_per_{source}'])}")
+                for standard, effect in bridge[
+                        "adjustments_by_standard"].items():
+                    print(f"  {standard}: {format_money(effect)}")
+                print(f"  Profit as per {target}: "
+                      f"{format_money(bridge[f'profit_as_per_{target}'])}")
+                print()
             statements = financial_statements(
                 current, previous, division=args.division,
                 shares_outstanding=(
@@ -230,6 +262,20 @@ def main(argv: list[str] | None = None) -> int:
             if args.out:
                 write_normalised_csv(result["transactions"], args.out)
                 print(f"Normalised CSV written to {args.out}")
+            return 0
+        if args.command == "ratios":
+            ratios = compute_ratios(load_ratio_inputs_csv(args.inputs))
+            print(render_ratios_text(ratios))
+            computed = sum(1 for r in ratios.values()
+                           if r["value"] is not None)
+            print(f"\n{computed} of {len(ratios)} ratios computed.")
+            return 0
+        if args.command == "standards":
+            for row in registry():
+                print(f"Ind AS {row['ind_as']:<4} {row['title']}")
+                print(f"           Indian GAAP: {row['indian_gaap']} | "
+                      f"System: {row['system_support']}")
+            print(f"\n{len(registry())} standards registered.")
             return 0
     except (ValueError, OSError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
