@@ -170,6 +170,13 @@ def main(argv: list[str] | None = None) -> int:
     ocr_cmd.add_argument("--data", default="open_ledger_data.json")
     ocr_cmd.add_argument("--post", action="store_true",
                          help="post the journal even if review is flagged")
+    gst_cmd = sub.add_parser("gst-summary",
+                             help="GSTR-1 / GSTR-3B workings for a month")
+    gst_cmd.add_argument("--month", required=True, help="YYYY-MM")
+    gst_cmd.add_argument("--data", default="open_ledger_data.json")
+    cal_cmd = sub.add_parser("compliance-calendar",
+                             help="GST/TDS/PF due dates for a year")
+    cal_cmd.add_argument("year", type=int)
 
     args = parser.parse_args(argv)
     try:
@@ -321,6 +328,27 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 store.post_journal(result["journal"])
                 print("Journal posted to the books.")
+            return 0
+        if args.command == "gst-summary":
+            from .compliance import gstr1_summary, gstr3b_summary
+            from .store import Store
+            subledger = Store(args.data).subledger()
+            g1 = gstr1_summary(subledger, args.month)
+            g3 = gstr3b_summary(subledger, args.month)
+            print(f"GSTR-1 {args.month}: {g1['invoice_count']} invoices "
+                  f"({len(g1['b2b'])} B2B, {len(g1['b2c'])} B2C), "
+                  f"taxable {format_money(g1['total_taxable'])}, "
+                  f"tax {format_money(g1['total_tax'])}")
+            print(f"GSTR-3B outward taxable "
+                  f"{format_money(g3['outward']['taxable'])}, "
+                  f"net cash payable "
+                  f"{format_money(g3['total_cash_payable'])}")
+            print(g3["note"])
+            return 0
+        if args.command == "compliance-calendar":
+            from .compliance import compliance_calendar
+            for item in compliance_calendar(args.year):
+                print(f"{item['due']}  {item['item']}  ({item['period']})")
             return 0
     except (ValueError, OSError, RuntimeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

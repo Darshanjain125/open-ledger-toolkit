@@ -47,6 +47,8 @@ class Store:
             ],
             "subledger": Subledger().to_dict(),
             "journal": [],
+            "employees": [],
+            "tds_deductions": [],
         }
         if self.path.exists():
             loaded = json.loads(self.path.read_text(encoding="utf-8"))

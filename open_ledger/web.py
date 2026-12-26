@@ -19,6 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .compliance import (Employee, TdsDeduction, compliance_calendar,
+                         gstr1_summary, gstr3b_summary, payroll_register,
+                         tds_register)
 from .core import GeneralLedger, format_money, money
 from .ocr import capture_vendor_invoice, extract_text, parse_invoice_text
 from .ratios import compute_ratios
@@ -75,6 +78,7 @@ pre{background:#0f1c30;color:#dce8f7;padding:16px;border-radius:10px;overflow:au
 <button data-tab="ocr">Vendor Invoice OCR</button>
 <button data-tab="statements">Statements</button>
 <button data-tab="ratios">Ratios</button>
+<button data-tab="compliance">Payroll · GST · TDS</button>
 </nav>
 <main><div id="msg" class="msg"></div><section id="view"></section></main>
 <script>
@@ -193,6 +197,48 @@ const views = {
         <td>${esc(r.category)}</td><td>${r.value ?? "—"}</td></tr>`).join("")}
       </table><p>★ Schedule III mandated ratio</p></div>`;
   },
+  async compliance(el) {
+    const month = new Date().toISOString().slice(0, 7);
+    const [payroll, gst, tds] = await Promise.all([
+      api("/api/payroll?month=" + month),
+      api("/api/gst?month=" + month),
+      api("/api/tds")]);
+    el.innerHTML = `
+    <div class="card"><h3>Add employee</h3>
+      <input id="ename" placeholder="Name">
+      <input id="egross" type="number" placeholder="Monthly gross">
+      <input id="etds" type="number" placeholder="Monthly TDS" value="0">
+      <button class="primary" onclick="addEmployee()">Add</button>
+      <h3>Payroll ${month}</h3>
+      <table><tr><th>Employee</th><th>Gross</th><th>PF</th><th>ESI</th>
+      <th>Net pay</th></tr>
+      ${payroll.payslips.map(p => `<tr><td>${esc(p.name)}</td>
+      <td>${esc(p.gross)}</td><td>${esc(p.employee_pf)}</td>
+      <td>${esc(p.employee_esi)}</td><td>${esc(p.net_pay)}</td></tr>`).join("")}
+      </table><p>Total net pay: <strong>${esc(payroll.totals.net_pay)}</strong>
+      · Cost to company: <strong>${esc(payroll.totals.cost_to_company)}</strong></p></div>
+    <div class="card"><h3>GST workings ${month}</h3>
+      <p>GSTR-1: ${gst.gstr1.invoice_count} invoices, taxable
+      <strong>${esc(gst.gstr1.total_taxable)}</strong>, tax
+      <strong>${esc(gst.gstr1.total_tax)}</strong></p>
+      <p>GSTR-3B net cash payable:
+      <strong>${esc(gst.gstr3b.total_cash_payable)}</strong></p></div>
+    <div class="card"><h3>TDS tracking</h3>
+      <input id="tdeductee" placeholder="Deductee">
+      <input id="tpan" placeholder="PAN">
+      <select id="tsection"><option>194C</option><option>194J</option>
+      <option>194I</option><option>194H</option><option>194A</option>
+      <option>194Q</option></select>
+      <input id="tamount" type="number" placeholder="Amount paid">
+      <button class="primary" onclick="addTds()">Record deduction</button>
+      <table><tr><th>Deductee</th><th>Section</th><th>TDS</th>
+      <th>Challan due</th><th>Status</th></tr>
+      ${tds.rows.map(r => `<tr><td>${esc(r.deductee)}</td>
+      <td>${esc(r.section)}</td><td>${esc(r.tds_amount)}</td>
+      <td>${esc(r.challan_due_date)}</td>
+      <td>${r.deposited ? "Deposited" : r.overdue ? "OVERDUE" : "Pending"}</td></tr>`).join("")}
+      </table><p>Pending deposit: <strong>${esc(tds.pending_deposit)}</strong></p></div>`;
+  },
 };
 let currentTab = "dashboard";
 async function show(tab) {
@@ -248,6 +294,22 @@ async function pasteOcr() {
     msg(data.needs_review ? "Captured — review needed."
                           : "Captured and posted.");
     show("invoices");
+  } catch (e) { msg(e.message, false); }
+}
+async function addEmployee() {
+  try {
+    await api("/api/employees", {method: "POST", body: JSON.stringify({
+      name: ename.value, monthly_gross: egross.value,
+      monthly_tds: etds.value})});
+    msg("Employee added."); show("compliance");
+  } catch (e) { msg(e.message, false); }
+}
+async function addTds() {
+  try {
+    await api("/api/tds", {method: "POST", body: JSON.stringify({
+      deductee: tdeductee.value, pan: tpan.value,
+      section: tsection.value, amount_paid: tamount.value})});
+    msg("TDS deduction recorded."); show("compliance");
   } catch (e) { msg(e.message, false); }
 }
 refreshHeader().then(() => show("dashboard"));
@@ -373,6 +435,51 @@ class Handler(BaseHTTPRequestHandler):
                            "value": str(info["value"])
                            if info["value"] is not None else None}
                     for name, info in ratios.items()})
+            if parsed.path == "/api/payroll":
+                month = query.get("month", [date.today().strftime("%Y-%m")])[0]
+                employees = [Employee(**row)
+                             for row in store.data.get("employees", [])]
+                register = payroll_register(employees, month)
+                return self._send(200, {
+                    "month": month,
+                    "payslips": [{
+                        "name": slip.employee.name,
+                        "gross": format_money(slip.gross),
+                        "employee_pf": format_money(slip.employee_pf),
+                        "employee_esi": format_money(slip.employee_esi),
+                        "net_pay": format_money(slip.net_pay),
+                    } for slip in register["payslips"]],
+                    "totals": {key: format_money(value) for key, value
+                               in register["totals"].items()},
+                })
+            if parsed.path == "/api/gst":
+                month = query.get("month", [date.today().strftime("%Y-%m")])[0]
+                subledger = store.subledger()
+                g1 = gstr1_summary(subledger, month)
+                g3 = gstr3b_summary(subledger, month)
+                return self._send(200, {
+                    "gstr1": {"invoice_count": g1["invoice_count"],
+                              "total_taxable": format_money(g1["total_taxable"]),
+                              "total_tax": format_money(g1["total_tax"])},
+                    "gstr3b": {"total_cash_payable": format_money(
+                        g3["total_cash_payable"])},
+                })
+            if parsed.path == "/api/tds":
+                deductions = [TdsDeduction(**row) for row
+                              in store.data.get("tds_deductions", [])]
+                register = tds_register(deductions)
+                return self._send(200, {
+                    "rows": [{**row,
+                              "amount_paid": format_money(row["amount_paid"]),
+                              "tds_amount": format_money(row["tds_amount"])}
+                             for row in register["rows"]],
+                    "pending_deposit": format_money(
+                        register["pending_deposit"]),
+                    "total_tds": format_money(register["total_tds"]),
+                })
+            if parsed.path == "/api/compliance-calendar":
+                year = int(query.get("year", [date.today().year])[0])
+                return self._send(200, compliance_calendar(year))
             return self._send(404, {"error": "Not found."})
         except Exception as error:  # surface as JSON, never crash server
             return self._send(400, {"error": str(error)})
@@ -422,6 +529,39 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(201, {
                     **invoice.to_dict(),
                     "total": format_money(invoice.total)})
+            if parsed.path == "/api/employees":
+                employees = store.data.setdefault("employees", [])
+                employee = Employee(
+                    employee_id=f"EMP-{len(employees) + 1:04d}",
+                    name=payload["name"],
+                    monthly_gross=money(payload["monthly_gross"]),
+                    monthly_tds=money(payload.get("monthly_tds") or 0))
+                employees.append({
+                    "employee_id": employee.employee_id,
+                    "name": employee.name,
+                    "monthly_gross": str(employee.monthly_gross),
+                    "monthly_tds": str(employee.monthly_tds)})
+                store.save()
+                return self._send(201, {"employee_id": employee.employee_id})
+            if parsed.path == "/api/tds":
+                deduction = TdsDeduction(
+                    deductee=payload["deductee"], pan=payload.get("pan", ""),
+                    section=payload["section"],
+                    payment_date=payload.get(
+                        "payment_date", date.today().isoformat()),
+                    amount_paid=money(payload["amount_paid"]),
+                    rate_percent=payload.get("rate_percent"))
+                store.data.setdefault("tds_deductions", []).append({
+                    "deductee": deduction.deductee, "pan": deduction.pan,
+                    "section": deduction.section,
+                    "payment_date": deduction.payment_date.isoformat(),
+                    "amount_paid": str(deduction.amount_paid),
+                    "rate_percent": str(deduction.rate_percent)})
+                store.save()
+                return self._send(201, {
+                    "tds_amount": format_money(deduction.tds_amount),
+                    "challan_due_date":
+                        deduction.challan_due_date.isoformat()})
             if parsed.path == "/api/ocr-text":
                 return self._capture_and_maybe_post(payload["text"])
             return self._send(404, {"error": "Not found."})
