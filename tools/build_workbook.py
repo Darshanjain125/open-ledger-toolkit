@@ -442,6 +442,127 @@ def build() -> Path:
         pass
 
 
+    # --------------------------------------------------- Framework toggle
+    ws = wb.create_sheet("Framework_Toggle")
+    ws.column_dimensions["A"].width = 46
+    ws.column_dimensions["B"].width = 30
+    ws.column_dimensions["C"].width = 46
+    ws["A1"] = "Reporting framework (toggle)"
+    ws["A1"].font = Font(bold=True, size=13, color=NAVY)
+    ws["A2"] = "Selected framework"
+    ws["B2"] = "Ind AS"
+    ws["B2"].fill = INPUT_FILL
+    ws["B2"].font = Font(bold=True)
+    add_validation(ws, '"Ind AS,Indian GAAP"', "B2", "Framework toggle")
+    ws["A3"] = "Schedule III division"
+    ws["B3"] = '=IF(B2="Ind AS","Division II (Ind AS)","Division I (AS)")'
+    ws["B3"].fill = FORMULA_FILL
+    ws["A5"] = "Key conversion differences"
+    ws["A5"].font = Font(bold=True, size=12, color=NAVY)
+    differences = [
+        ("Leases (Ind AS 116 vs AS 19)",
+         "ROU asset + lease liability", "Operating leases off balance sheet"),
+        ("Revenue (Ind AS 115 vs AS 9)",
+         "Five-step performance-obligation model", "Risks-and-rewards transfer"),
+        ("Financial instruments (Ind AS 109)",
+         "ECL impairment, fair value", "Incurred loss, cost basis"),
+        ("Deferred tax (Ind AS 12 vs AS 22)",
+         "Balance-sheet temporary differences", "Timing differences"),
+        ("Provisions (Ind AS 37 vs AS 29)",
+         "Discounted where material", "Discounting prohibited"),
+        ("Business combinations (Ind AS 103 vs AS 14)",
+         "Fair value, goodwill impairment-tested", "Pooling/purchase, goodwill amortised"),
+        ("Presentation (Ind AS 118 from 1 Apr 2027)",
+         "Five P&L categories, operating profit subtotal", "Schedule III Division I format"),
+    ]
+    headers = ["Area", "Ind AS", "Indian GAAP"]
+    for column, header in enumerate(headers, start=1):
+        cell = ws.cell(row=6, column=column, value=header)
+        cell.fill = HEADER_FILL
+        cell.font = HEADER_FONT
+    for row, values in enumerate(differences, start=7):
+        for column, value in enumerate(values, start=1):
+            ws.cell(row=row, column=column, value=value)
+    ws["A15"] = ("Use the Python toggle for full conversion: "
+                 "python -m open_ledger financial-statements chart.csv "
+                 "journal.csv --framework ind-as "
+                 "--adjustments conversion_adjustments.csv")
+    ws.merge_cells("A15:C15")
+
+    # ---------------------------------------------------------- All ratios
+    ws = setup_sheet(
+        wb.create_sheet(), "All_Ratios",
+        ["Input / ratio", "Amount / value", "Category"],
+        [44, 22, 18],
+    )
+    ratio_inputs = [
+        ("Revenue", 1000000), ("COGS", 600000), ("Gross profit", 400000),
+        ("Operating profit", 200000), ("EBIT", 190000), ("EBITDA", 230000),
+        ("Net profit", 150000), ("Interest", 10000),
+        ("Depreciation", 40000), ("Principal repayments", 50000),
+        ("Current assets", 500000), ("Inventory", 200000),
+        ("Receivables", 250000), ("Payables", 150000), ("Cash", 80000),
+        ("Current liabilities", 250000), ("Total assets", 1500000),
+        ("Fixed assets", 800000), ("Total equity", 900000),
+        ("Total debt", 600000), ("Long-term debt", 350000),
+        ("Total liabilities", 600000), ("Capital employed", 1250000),
+        ("Operating cash flow", 210000), ("Capex", 90000),
+        ("Dividends", 45000), ("Shares outstanding", 10000),
+        ("Market price", 320), ("Credit sales", 1000000),
+        ("Credit purchases", 620000), ("Lease payments", 60000),
+    ]
+    for row, (label, value) in enumerate(ratio_inputs, start=2):
+        ws.cell(row=row, column=1, value=label)
+        cell = ws.cell(row=row, column=2, value=value)
+        cell.fill = INPUT_FILL
+        cell.number_format = MONEY
+        ws.cell(row=row, column=3, value="Input")
+    # Input rows: B2 revenue ... B32 lease payments (see list order).
+    ratio_formulas = [
+        ("Current ratio [Schedule III]", "=B12/B17", "Liquidity", '0.00'),
+        ("Quick ratio", "=(B12-B13)/B17", "Liquidity", '0.00'),
+        ("Cash ratio", "=B16/B17", "Liquidity", '0.00'),
+        ("Debt-equity ratio [Schedule III]", "=B21/B20", "Solvency", '0.00'),
+        ("Debt ratio", "=B23/B18", "Solvency", '0.00'),
+        ("Equity ratio", "=B20/B18", "Solvency", '0.00'),
+        ("Financial leverage", "=B18/B20", "Solvency", '0.00'),
+        ("Interest coverage", "=B6/B9", "Coverage", '0.00'),
+        ("DSCR [Schedule III]", "=(B8+B10+B9)/(B9+B11)", "Coverage", '0.00'),
+        ("Gross margin", "=B4/B2", "Profitability", PERCENT),
+        ("Operating margin", "=B5/B2", "Profitability", PERCENT),
+        ("EBITDA margin", "=B7/B2", "Profitability", PERCENT),
+        ("Net profit ratio [Schedule III]", "=B8/B2", "Profitability", PERCENT),
+        ("ROE [Schedule III]", "=B8/B20", "Profitability", PERCENT),
+        ("ROA", "=B8/B18", "Profitability", PERCENT),
+        ("ROCE [Schedule III]", "=B6/B24", "Profitability", PERCENT),
+        ("Asset turnover", "=B2/B18", "Efficiency", '0.00'),
+        ("Fixed asset turnover", "=B2/B19", "Efficiency", '0.00'),
+        ("Net capital turnover [Schedule III]", "=B2/(B12-B17)",
+         "Efficiency", '0.00'),
+        ("Inventory turnover [Schedule III]", "=B3/B13", "Efficiency", '0.00'),
+        ("Receivables turnover [Schedule III]", "=B30/B14",
+         "Efficiency", '0.00'),
+        ("Payables turnover [Schedule III]", "=B31/B15", "Efficiency", '0.00'),
+        ("Days sales outstanding", "=365/B54", "Efficiency", '0.0'),
+        ("Operating cash flow ratio", "=B25/B17", "Cash flow", '0.00'),
+        ("Free cash flow", "=B25-B26", "Cash flow", MONEY),
+        ("Dividend payout", "=B27/B8", "Market", PERCENT),
+        ("EPS", "=B8/B28", "Market", '0.00'),
+        ("Book value per share", "=B20/B28", "Market", '0.00'),
+        ("P/E ratio", "=B29/B60", "Market", '0.00'),
+        ("P/B ratio", "=B29/B61", "Market", '0.00'),
+        ("Dividend yield", "=(B27/B28)/B29", "Market", PERCENT),
+    ]
+    start = 2 + len(ratio_inputs) + 1
+    for offset, (label, formula, category, fmt) in enumerate(ratio_formulas):
+        row = start + offset
+        ws.cell(row=row, column=1, value=label)
+        cell = ws.cell(row=row, column=2, value=formula)
+        cell.fill = FORMULA_FILL
+        cell.number_format = fmt
+        ws.cell(row=row, column=3, value=category)
+
+
     for sheet in wb.worksheets[1:]:
         sheet.sheet_properties.tabColor = "548235"
 
