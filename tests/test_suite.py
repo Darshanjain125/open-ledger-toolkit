@@ -274,3 +274,65 @@ class ConsolidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReportingTests(unittest.TestCase):
+    def _pack(self):
+        from open_ledger.reporting import mis_pack
+        chart = ChartOfAccounts([
+            Account("1001", "Cash and bank", "asset", "Current assets"),
+            Account("1101", "Trade receivables", "asset", "Current assets"),
+            Account("1201", "Equipment", "asset", "Non-current assets"),
+            Account("2001", "Share capital", "equity", "Equity"),
+            Account("2201", "Trade payables", "liability",
+                    "Current liabilities"),
+            Account("3001", "Revenue", "revenue", "Revenue"),
+            Account("3101", "Expenses", "expense", "Expenses"),
+        ])
+        entries = [
+            JournalEntry("1", date(2026, 4, 1), [
+                JournalLine("1001", debit=D("700000")),
+                JournalLine("2001", credit=D("700000")),
+            ], narration="Capital"),
+            JournalEntry("2", date(2026, 4, 5), [
+                JournalLine("1201", debit=D("600000")),
+                JournalLine("1001", credit=D("600000")),
+            ], narration="Equipment"),
+            JournalEntry("3", date(2026, 4, 20), [
+                JournalLine("1101", debit=D("500000")),
+                JournalLine("3001", credit=D("500000")),
+            ]),
+            JournalEntry("4", date(2026, 5, 10), [
+                JournalLine("1001", debit=D("250000")),
+                JournalLine("1101", credit=D("250000")),
+            ], narration="Receipt"),
+            JournalEntry("5", date(2026, 5, 15), [
+                JournalLine("3101", debit=D("400000")),
+                JournalLine("2201", credit=D("400000")),
+            ]),
+        ]
+        return mis_pack(chart, entries)
+
+    def test_monthly_mis_and_kpis(self):
+        pack = self._pack()
+        self.assertEqual(len(pack["monthly_mis"]), 2)
+        self.assertEqual(pack["monthly_mis"][0]["profit"], D("500000.00"))
+        self.assertEqual(pack["monthly_mis"][1]["profit"], D("-400000.00"))
+        self.assertEqual(pack["kpis"]["profit"], D("100000.00"))
+        self.assertEqual(pack["kpis"]["cash_and_bank"], D("350000.00"))
+        self.assertTrue(pack["balance_sheet"]["balanced"])
+
+    def test_cash_flow_classification(self):
+        cash = self._pack()["cash_flow"]
+        self.assertEqual(cash["financing"], D("700000.00"))
+        self.assertEqual(cash["investing"], D("-600000.00"))
+        self.assertEqual(cash["operating"], D("250000.00"))
+        self.assertEqual(cash["closing_cash"], D("350000.00"))
+
+    def test_html_dashboard(self):
+        from open_ledger.reporting import render_html_dashboard
+        page = render_html_dashboard(self._pack(), "Example <Pvt> Ltd")
+        self.assertIn("Example &lt;Pvt&gt; Ltd", page)
+        self.assertIn("Monthly performance", page)
+        self.assertIn("Cash flow summary", page)
+        self.assertNotIn("<script", page)
