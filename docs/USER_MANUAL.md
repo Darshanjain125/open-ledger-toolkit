@@ -1,0 +1,350 @@
+# Open Ledger Toolkit — Complete User Manual
+
+*Written for non-technical users. No programming knowledge needed.
+This manual is updated with every release — see "What's new" at the end.
+Current version: 1.5.0.*
+
+---
+
+## 1. What is this application?
+
+Open Ledger Toolkit is a free accounting system that runs on **your own
+computer**. It helps you:
+
+- Maintain customers and vendors (the "master list")
+- Create sales (revenue) invoices for customers and print them
+- Upload vendor invoices — the system reads them automatically (OCR),
+  creates the vendor if new, and passes the accounting entry
+- Maintain complete books: journal, ledger, trial balance
+- Produce monthly MIS, dashboards, KPIs, cash-flow summary
+- Prepare financial statements in Schedule III format, with comparatives
+- Switch the whole books between **Indian GAAP** and **Ind AS** with one toggle
+- Compute 48 financial ratios
+- Reconcile bank statements, GST input credit, ageing, depreciation, and more
+- Control everything from a web page on your computer or local network
+
+Your data never leaves your computer. There is no subscription and no
+internet connection is needed for daily use.
+
+---
+
+## 2. Installing on your computer (one time, ~10 minutes)
+
+### Step 1 — Install Python (the engine the application runs on)
+
+**Windows**
+1. Go to https://www.python.org/downloads/ and download Python 3.12 or newer.
+2. Run the installer. **Important:** tick the box **"Add python.exe to PATH"**
+   on the first screen, then click Install.
+3. After installation, press the Windows key, type `cmd`, and press Enter.
+   A black window (Command Prompt) opens.
+4. Type `python --version` and press Enter. You should see something like
+   `Python 3.12.x`. If you see an error, see Troubleshooting (Section 12).
+
+**Mac**
+1. Download Python from https://www.python.org/downloads/ and install it, or
+   open Terminal and type `brew install python` if you use Homebrew.
+2. Open Terminal (Applications → Utilities → Terminal).
+3. Type `python3 --version` and press Enter.
+
+**Linux (Ubuntu)**
+1. Open Terminal and type: `sudo apt install python3 python3-pip`
+2. Type `python3 --version` to confirm.
+
+> In this manual, commands start with `python`. On Mac/Linux, if `python`
+> does not work, use `python3` instead — everything else stays the same.
+
+### Step 2 — Download Open Ledger Toolkit
+
+Option A (easiest, no Git needed):
+1. Go to https://github.com/Darshanjain125/open-ledger-toolkit
+2. Click the green **Code** button → **Download ZIP**.
+3. Unzip it somewhere simple, for example `C:\OpenLedger` on Windows or
+   `~/OpenLedger` on Mac/Linux. Avoid folders with spaces if possible.
+
+Option B (if you use Git): `git clone https://github.com/Darshanjain125/open-ledger-toolkit`
+
+### Step 3 — Open the command prompt in that folder
+
+**Windows:** open the unzipped folder in File Explorer, click in the address
+bar, type `cmd`, press Enter. The black window opens already pointing at
+the folder.
+
+**Mac/Linux:** open Terminal and type `cd ~/OpenLedger` (adjust the path).
+
+### Step 4 — Check it works
+
+Type this and press Enter:
+
+```
+python -m open_ledger demo
+```
+
+You should see a trial balance, profit and loss, and balance sheet of a
+sample company, ending with `Balanced: YES`. If yes — installation is done.
+
+Optional but recommended — run the built-in tests:
+
+```
+python -m unittest discover -s tests
+```
+
+You should see `OK` at the end.
+
+---
+
+## 3. The easiest way to use it: the web page
+
+You do not need to type commands for daily work. Start the web page:
+
+```
+python -m open_ledger serve
+```
+
+Then open your browser and go to **http://127.0.0.1:8765/**
+
+You will see the dashboard with tabs: Dashboard, Customers & Vendors,
+Invoices, Vendor Invoice OCR, Statements, Ratios — and the
+**Indian GAAP ⇄ Ind AS toggle switch** at the top right.
+
+To stop the web page later, go back to the black window and press
+**Ctrl + C**.
+
+### Using it from other computers/phones on your office network
+
+```
+python -m open_ledger serve --lan --token choose-a-secret-word
+```
+
+The window will show an address like `http://0.0.0.0:8765/?token=...`.
+On another device on the same Wi-Fi/LAN, open
+`http://<this-computer-IP>:8765/?token=choose-a-secret-word`
+(find the IP with `ipconfig` on Windows or `ifconfig` on Mac/Linux).
+
+**Safety:** anyone on the network with the token can see and change the
+books. Always use a token on LAN, use only trusted networks, and never
+expose this to the public internet.
+
+### Where is my data?
+
+Everything is saved in one file, `open_ledger_data.json`, in the folder
+where you started the application. **Back up this file regularly**
+(copy it to a pen drive / cloud folder). To use a different file:
+`python -m open_ledger serve --data mycompany.json`
+
+---
+
+## 4. Customers and vendors (master list / subledger)
+
+In the web page, open **Customers & Vendors**:
+
+1. Type the name, choose Customer / Vendor / Both, enter GSTIN if available
+   (the system checks the format and picks the state automatically),
+   email, and credit days.
+2. Click **Add**. The party gets an ID like `CUS-0001` or `VEN-0001`.
+3. The table shows each party's outstanding balance — this is your
+   subledger, the detail behind trade receivables/payables.
+
+Tips:
+- GSTIN must be exactly 15 characters in the standard format; a wrong
+  GSTIN is rejected with a clear message.
+- Credit limits can be set in the data file / via the library; sales
+  invoices that would breach the limit are blocked.
+
+---
+
+## 5. Creating a revenue (sales) invoice
+
+In the web page, open **Invoices**:
+
+1. Select the customer, type the description, quantity, rate, and GST %.
+2. Click **Create invoice**. The system:
+   - assigns the next invoice number (INV-0001, INV-0002, …),
+   - calculates CGST+SGST (same state) or IGST (different state)
+     automatically from the customer's state,
+   - sets the due date from the customer's credit days,
+   - **passes the journal entry automatically**
+     (Debit Receivables, Credit Revenue, Credit GST output tax),
+   - updates the dashboard and outstanding balances.
+3. Click **Print** next to the invoice to open a printable GST tax
+   invoice; use the browser's Print → Save as PDF to send it.
+
+---
+
+## 6. Vendor invoices by OCR (automatic capture)
+
+### Option A — in the web page
+1. Open **Vendor Invoice OCR**, choose the invoice file (photo/scan image
+   or a text file), keep engine on **Auto**, click **Capture invoice**.
+2. The system reads the invoice and extracts vendor name, GSTIN, invoice
+   number and date, taxable value, CGST/SGST/IGST, and total.
+3. If the vendor is not in your master, it is **created automatically**.
+4. The purchase invoice is registered in the subledger and the journal
+   (Debit Expense, Debit GST input credit, Credit Payables) is
+   **posted automatically when the capture is clean**.
+5. If anything looks doubtful — amounts not reconciling, missing GSTIN,
+   low confidence — the entry is **drafted but not posted** and flagged
+   for your review. Duplicate invoices are blocked automatically.
+
+### Option B — command prompt
+```
+python -m open_ledger ocr-invoice C:\invoices\supplier1.png
+```
+Add `--post` only after you have checked a flagged capture.
+
+### Which OCR engine is used?
+- **LightOnOCR-2** (recommended for scans/photos): a modern AI OCR model.
+  Install once with:
+  ```
+  pip install "open-ledger-toolkit[ocr]"
+  ```
+  The model (about 2 GB) downloads automatically on first use, then works
+  offline. It runs on CPU for small volumes; a GPU makes it fast.
+- **Tesseract** (lighter alternative): install the Tesseract program
+  (Windows: UB-Mannheim build; Mac: `brew install tesseract`;
+  Ubuntu: `sudo apt install tesseract-ocr`).
+- **Text files** (digital invoices saved as text) need no engine at all.
+
+If neither engine is installed and you upload an image, the system tells
+you exactly what to install — it never fails silently.
+
+---
+
+## 7. The Indian GAAP ⇄ Ind AS toggle
+
+At the top right of the web page is a switch: left = Indian GAAP,
+right = Ind AS. Flip it and the Statements tab immediately presents
+under that framework (Schedule III Division I for Indian GAAP,
+Division II for Ind AS).
+
+For full conversion with adjustment entries (for example Ind AS 116
+lease capitalisation, Ind AS 109 expected credit loss, Ind AS 12
+deferred tax), use the command prompt with an adjustments file:
+
+```
+python -m open_ledger financial-statements examples/chart_of_accounts.csv examples/journal.csv --framework ind-as --adjustments examples/conversion_adjustments.csv
+```
+
+You get a reconciliation bridge: profit as per Indian GAAP, each
+standard's effect, profit as per Ind AS — plus statements under Ind AS.
+The adjustments file format is shown in
+`examples/conversion_adjustments.csv`. Every one of the 40 Ind AS is
+registered in the system; see `docs/ind-as-guide.md` or run
+`python -m open_ledger standards`.
+
+---
+
+## 8. Statements, MIS, dashboard, and ratios
+
+From the web page: **Dashboard** (KPIs and outstanding), **Statements**
+(Schedule III balance sheet and P&L), **Ratios** (48 ratios; ★ marks
+Schedule III mandated ratios).
+
+From the command prompt (using your own chart/journal CSV files — formats
+are in the `templates/` and `examples/` folders):
+
+```
+python -m open_ledger statements chart.csv journal.csv
+python -m open_ledger report chart.csv journal.csv --company "My Company" --out dashboard.html
+python -m open_ledger financial-statements chart.csv journal.csv --previous lastyear.csv --company "My Company" --shares 10000
+python -m open_ledger ratios examples/ratio_inputs.csv
+python -m open_ledger import-bank statement.csv --out normalised.csv
+python -m open_ledger emi 100000 12 12
+```
+
+`report` creates `dashboard.html` — a single file with KPI cards, monthly
+MIS chart, statements, and cash flow that you can email to management.
+
+---
+
+## 9. Excel workbook
+
+Open `templates/Open_Ledger_Toolkit_Workbook.xlsx` in Excel. Yellow cells
+are for typing, blue cells are formulas (do not overwrite them). It has
+14 sheets including MIS dashboard, framework toggle, and all ratios.
+To add rows, insert them **above** the totals row so formulas expand.
+
+---
+
+## 10. Daily / monthly routine (suggested)
+
+**Daily:** capture vendor invoices by OCR; create sales invoices;
+record receipts/payments against invoices.
+**Weekly:** check outstanding ageing and follow up overdue customers.
+**Month-end:** import the bank statement and reconcile; run GST ITC
+reconciliation against GSTR-2B; generate the MIS dashboard; review
+ratios; back up `open_ledger_data.json`.
+**Year-end:** prepare Schedule III statements with comparatives; apply
+Ind AS conversion adjustments if applicable; archive the data file.
+
+---
+
+## 11. Command cheat sheet
+
+| What you want | Command |
+|---|---|
+| Check installation | `python -m open_ledger demo` |
+| Start web page (this computer) | `python -m open_ledger serve` |
+| Start web page (office network) | `python -m open_ledger serve --lan --token SECRET` |
+| Capture vendor invoice | `python -m open_ledger ocr-invoice invoice.png` |
+| Statements from CSV books | `python -m open_ledger statements chart.csv journal.csv` |
+| MIS dashboard file | `python -m open_ledger report chart.csv journal.csv --out dashboard.html` |
+| Schedule III + comparatives | `python -m open_ledger financial-statements chart.csv journal.csv --previous prev.csv` |
+| GAAP → Ind AS conversion | add `--framework ind-as --adjustments adjustments.csv` |
+| All 48 ratios | `python -m open_ledger ratios ratio_inputs.csv` |
+| List all Ind AS | `python -m open_ledger standards` |
+| Bank statement import | `python -m open_ledger import-bank statement.csv` |
+| Loan EMI | `python -m open_ledger emi 100000 12 12` |
+| Run tests | `python -m unittest discover -s tests` |
+
+---
+
+## 12. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `'python' is not recognized` (Windows) | Python was installed without PATH. Reinstall and tick "Add python.exe to PATH", or use `py` instead of `python`. |
+| `No module named open_ledger` | You are in the wrong folder. `cd` into the unzipped toolkit folder first (the one containing the `open_ledger` folder). |
+| Browser page does not open | Is the black window still running `serve`? Start it again, then open http://127.0.0.1:8765/ exactly. |
+| "Address already in use" | Another copy is running, or the port is busy. Use `--port 8766` and open that port in the browser. |
+| Other device cannot connect on LAN | Check both devices are on the same network, Windows Firewall allowed Python, you used `--lan`, the correct IP, and the token. |
+| Invalid GSTIN error | GSTIN must be 15 characters like `27ABCDE1234F1Z5`. Check for typos, especially O vs 0 and I vs 1. |
+| OCR says dependencies missing | Run `pip install "open-ledger-toolkit[ocr]"` for LightOnOCR-2, or install Tesseract (Section 6). |
+| OCR capture flagged for review | Amounts did not reconcile or fields were missing. Check the invoice, correct the master/invoice, then post. This is the system protecting your books. |
+| Duplicate invoice blocked | The same invoice number already exists for that vendor — almost always a double upload. Check the Invoices tab. |
+| Journal does not balance | Debits must equal credits for every entry; the error message names the entry. |
+| I changed framework and numbers look same | The toggle changes presentation; numeric differences come from conversion adjustments (Section 7). |
+| Data file corrupted / lost | Restore your backup copy of `open_ledger_data.json`. This is why backups matter. |
+
+Still stuck? Open an issue at
+https://github.com/Darshanjain125/open-ledger-toolkit/issues with the
+exact error message and what you typed. Never attach real company data.
+
+---
+
+## 13. Safety and honesty notes
+
+- This is working-paper and bookkeeping support. It does not file GST/TDS
+  returns and does not replace a Chartered Accountant's judgement,
+  especially for Ind AS classification and disclosures.
+- Tax rates in examples are illustrative — verify current rates before use.
+- OCR can misread; that is why doubtful captures wait for your review.
+- Keep backups. Anyone with the data file has your books.
+
+---
+
+## 14. What's new (manual updated every release)
+
+- **1.5.0** — Customer/vendor master and invoice subledger, revenue
+  invoice creation with printable GST invoice, vendor-invoice OCR
+  (LightOnOCR-2 / Tesseract / text) with auto vendor creation, duplicate
+  blocking and review flags, local-network web UI with framework toggle,
+  this manual.
+- **1.4.0** — All 40 Ind AS registered with calculators/checklists,
+  Indian GAAP ⇄ Ind AS toggle with reconciliation bridge, 48 ratios.
+- **1.3.0** — Schedule III statements with comparatives and EPS;
+  bank-statement importers (HDFC/ICICI/SBI/Axis/Kotak/generic).
+- **1.2.0** — Monthly MIS, cash-flow summary, KPI pack, HTML dashboard.
+- **1.1.0** — Excel workbook with live formulas.
+- **1.0.0** — Full accounting suite: ledger, statements, operations,
+  finance, consolidation.
