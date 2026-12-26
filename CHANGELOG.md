@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0 - 2026-12-26
+
+Payroll, GST return workings, and TDS tracking.
+
+- New `open_ledger/compliance.py`: payroll register (PF with wage ceiling, ESI with wage ceiling, professional tax, salary TDS, net pay, cost to company), balanced payroll journal, printable payslips
+- GSTR-1 summary from the subledger (B2B/B2C split, rate-wise) and GSTR-3B summary (outward tax, ITC, simplified Rule 88A-style set-off, net cash payable, credit carried forward)
+- TDS register: common sections (192/194A/194C/194H/194I/194J/194Q) with overridable default rates, challan due dates (7th of next month, 30 April for March), overdue flags; compliance calendar (TDS challan/returns, GSTR-1/3B, PF/ESI)
+- Web UI gains Payroll · GST · TDS tab; CLI `gst-summary --month YYYY-MM` and `compliance-calendar YEAR`
+- User manual updated (Section 8A) per the every-release rule
+- 46 unit tests total, all passing
+
 ## 1.5.0 - 2026-12-26
 
 Subledgers, OCR invoice capture, revenue invoices, local web UI, user manual.

@@ -25,10 +25,11 @@ python -m open_ledger statements examples/chart_of_accounts.csv examples/journal
 | `open_ledger/subledger.py` | Customer/vendor master, sales/purchase invoice registers, payment allocation, ageing, printable GST revenue invoices |
 | `open_ledger/ocr.py` | Vendor-invoice OCR capture (LightOnOCR-2 / Tesseract / text), field extraction, duplicate blocking, review flags, auto journal drafting |
 | `open_ledger/web.py` + `store.py` | Local-network web UI with framework toggle switch; JSON data store |
+| `open_ledger/compliance.py` | Payroll register/payslips, GSTR-1 & GSTR-3B workings, TDS register with due dates, compliance calendar |
 | `tools/` | Trial-balance validator and two-list reconciler CLIs |
 | `templates/` + `power-query/` | Excel-ready templates, reusable Power Query functions, and `Open_Ledger_Toolkit_Workbook.xlsx` — an 11-sheet workbook with live formulas, validation, and conditional formatting (yellow = input, blue = formula) |
 
-43 unit tests cover the suite: `python -m unittest discover -s tests`
+46 unit tests cover the suite: `python -m unittest discover -s tests`
 
 Generate a management dashboard from the example books:
 
