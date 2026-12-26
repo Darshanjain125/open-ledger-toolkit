@@ -23,7 +23,7 @@ from .compliance import (Employee, TdsDeduction, compliance_calendar,
                          gstr1_summary, gstr3b_summary, payroll_register,
                          tds_register)
 from .core import GeneralLedger, format_money, money
-from .ocr import capture_and_post, extract_text
+from .ocr import capture_vendor_invoice, extract_text, parse_invoice_text
 from .ratios import compute_ratios
 from .reporting import mis_pack
 from .statements import financial_statements, render_statements_text
@@ -35,44 +35,73 @@ PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Open Ledger — Local Suite</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f4f6fa;color:#1a2332}
-header{background:#1f3864;color:#fff;padding:16px 24px;display:flex;
-justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-header h1{font-size:20px;margin:0}
-.toggle{display:flex;align-items:center;gap:10px;font-size:14px}
-.switch{position:relative;width:56px;height:30px;background:#5a6a82;
-border-radius:15px;cursor:pointer;transition:.2s}
-.switch.on{background:#2e7d4f}
-.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;
-height:24px;background:#fff;border-radius:50%;transition:.2s}
-.switch.on::after{left:29px}
-nav{display:flex;gap:8px;padding:14px 24px 0;flex-wrap:wrap}
-nav button{border:0;background:#dde5f0;padding:9px 16px;border-radius:20px;
-cursor:pointer;font-size:14px}
-nav button.active{background:#1f3864;color:#fff}
-main{max-width:1050px;margin:0 auto;padding:20px}
-.card{background:#fff;border-radius:12px;padding:20px;margin-bottom:16px;
-box-shadow:0 1px 4px rgba(31,56,100,.10)}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
-.kpi{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(31,56,100,.10)}
-.kpi .label{font-size:12px;text-transform:uppercase;color:#5a6a82}
-.kpi .value{font-size:22px;font-weight:700;color:#1f3864;margin-top:5px}
-table{width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;
-border-bottom:1px solid #e4eaf2;font-size:14px}
-input,select,textarea{padding:9px;border:1px solid #c4cfdd;border-radius:8px;
-margin:4px 4px 4px 0;font-size:14px}
-button.primary{background:#2e7d4f;color:#fff;border:0;padding:10px 18px;
-border-radius:8px;cursor:pointer;font-size:14px}
-pre{background:#0f1c30;color:#dce8f7;padding:16px;border-radius:10px;overflow:auto}
-.msg{padding:10px 14px;border-radius:8px;margin:10px 0;display:none}
+*{box-sizing:border-box}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;
+background:#f4f5f9;color:#191c24}
+.layout{display:flex;min-height:100vh}
+aside{width:228px;background:#fff;padding:22px 16px;position:sticky;top:0;
+height:100vh;border-right:1px solid #eceef4;display:flex;flex-direction:column}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;
+padding:2px 8px 22px}
+.logo .mark{width:34px;height:34px;border-radius:10px;background:#ff5a1f;
+color:#fff;display:grid;place-items:center;font-size:18px}
+nav{display:flex;flex-direction:column;gap:4px}
+nav button{border:0;background:transparent;padding:11px 14px;border-radius:12px;
+cursor:pointer;font-size:14px;text-align:left;color:#5b6070;font-weight:600}
+nav button:hover{background:#f4f5f9}
+nav button.active{background:#191c24;color:#fff}
+.side-note{margin-top:auto;background:#fff3ec;border-radius:16px;padding:16px;
+font-size:13px;color:#7a3a1c}
+.content{flex:1;min-width:0}
+header{padding:22px 30px 6px;display:flex;justify-content:space-between;
+align-items:center;flex-wrap:wrap;gap:12px}
+header h1{font-size:24px;margin:0;letter-spacing:-.02em}
+header .sub{color:#8a8f9e;font-size:13px;margin-top:3px}
+.toggle{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;
+background:#fff;padding:9px 14px;border-radius:999px;
+box-shadow:0 1px 3px rgba(20,24,40,.06)}
+.switch{position:relative;width:52px;height:28px;background:#d8dbe4;
+border-radius:999px;cursor:pointer;transition:.2s;flex:none}
+.switch.on{background:#ff5a1f}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;
+height:22px;background:#fff;border-radius:50%;transition:.2s;
+box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.switch.on::after{left:27px}
+main{max-width:1120px;margin:0 auto;padding:18px 30px 40px}
+.card{background:#fff;border-radius:20px;padding:22px;margin-bottom:16px;
+box-shadow:0 1px 3px rgba(20,24,40,.05)}
+.card h3{margin-top:0;letter-spacing:-.01em}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));
+gap:14px;margin-bottom:16px}
+.kpi{background:#fff;border-radius:20px;padding:20px;
+box-shadow:0 1px 3px rgba(20,24,40,.05)}
+.kpi:first-child{background:#ff5a1f;color:#fff}
+.kpi:first-child .label{color:#ffd9c9}
+.kpi .label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+color:#8a8f9e;font-weight:700}
+.kpi .value{font-size:26px;font-weight:800;letter-spacing:-.02em;margin-top:7px}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#8a8f9e;
+text-align:left;padding:9px 8px}
+td{padding:10px 8px;border-top:1px solid #f0f1f6;font-size:14px}
+input,select,textarea{padding:10px 12px;border:1px solid #e3e6ee;
+border-radius:12px;margin:4px 4px 4px 0;font-size:14px;background:#fbfbfc}
+button.primary{background:#191c24;color:#fff;border:0;padding:11px 20px;
+border-radius:999px;cursor:pointer;font-size:14px;font-weight:700}
+button.primary:hover{background:#ff5a1f}
+pre{background:#191c24;color:#e8ecf6;padding:18px;border-radius:16px;overflow:auto}
+.msg{padding:12px 16px;border-radius:14px;margin:10px 0;display:none;font-weight:600}
 .msg.ok{background:#e2f2e7}.msg.err{background:#fbe4e4}
+a{color:#ff5a1f;font-weight:700;text-decoration:none}
+@media(max-width:820px){aside{width:74px;padding:18px 10px}
+.logo span,.side-note{display:none}nav button{font-size:0;padding:13px}
+nav button::first-letter{font-size:15px}main{padding:14px}header{padding:16px}}
 </style></head><body>
-<header><h1>Open Ledger — <span id="company">…</span></h1>
-<div class="toggle"><span>Indian GAAP</span>
-<div id="frameworkSwitch" class="switch on" title="Framework toggle"></div>
-<span>Ind AS</span></div></header>
+<div class="layout">
+<aside>
+<div class="logo"><div class="mark">◈</div><span>Open Ledger</span></div>
 <nav>
-<button data-tab="dashboard" class="active">Dashboard</button>
+<button data-tab="dashboard" class="active">Overview</button>
 <button data-tab="parties">Customers &amp; Vendors</button>
 <button data-tab="invoices">Invoices</button>
 <button data-tab="ocr">Vendor Invoice OCR</button>
@@ -80,7 +109,17 @@ pre{background:#0f1c30;color:#dce8f7;padding:16px;border-radius:10px;overflow:au
 <button data-tab="ratios">Ratios</button>
 <button data-tab="compliance">Payroll · GST · TDS</button>
 </nav>
+<div class="side-note"><strong>Your books, your computer.</strong><br>
+Data stays local. Back up open_ledger_data.json regularly.</div>
+</aside>
+<div class="content">
+<header><div><h1 id="company">…</h1>
+<div class="sub">Stay on top of your books, monitor progress, and track status.</div></div>
+<div class="toggle"><span>Indian GAAP</span>
+<div id="frameworkSwitch" class="switch on" title="Framework toggle"></div>
+<span>Ind AS</span></div></header>
 <main><div id="msg" class="msg"></div><section id="view"></section></main>
+</div></div>
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
 async function api(path, options={}) {
@@ -171,18 +210,16 @@ const views = {
       <p>Image or text file. OCR extracts vendor, GSTIN, invoice number,
       taxable value and GST, creates the vendor if new, registers the
       purchase invoice, and drafts the journal. Low-confidence captures
-      are not saved until you review and post them below.</p>
+      are flagged for review before posting.</p>
       <input type="file" id="ocrfile">
       <select id="engine"><option value="auto">Auto engine</option>
       <option value="lighton">LightOnOCR-2</option>
       <option value="tesseract">Tesseract</option></select>
       <button class="primary" onclick="uploadOcr()">Capture invoice</button>
       <div id="ocrresult"></div></div>
-      <div class="card"><h3>Review or paste invoice text</h3>
+      <div class="card"><h3>Or paste invoice text</h3>
       <textarea id="ocrtext" rows="8" style="width:96%"></textarea><br>
-      <button class="primary" onclick="pasteOcr()">Capture from text</button>
-      <button onclick="pasteOcr(true)">Post after review</button>
-      <div id="ocrtextresult"></div></div>`;
+      <button class="primary" onclick="pasteOcr()">Capture from text</button></div>`;
   },
   async statements(el) {
     const s = await api("/api/statements");
@@ -284,22 +321,18 @@ async function uploadOcr() {
     if (!res.ok) throw new Error(data.error);
     document.getElementById("ocrresult").innerHTML =
       "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
-    if (!data.journal_posted) ocrtext.value = data.text;
-    msg(data.journal_posted ? "Captured and posted."
-      : "Not saved yet — check the text below, then Post after review.");
+    msg(data.needs_review
+      ? "Captured — review needed before posting."
+      : "Captured and posted.");
   } catch (e) { msg(e.message, false); }
 }
-async function pasteOcr(post=false) {
+async function pasteOcr() {
   try {
     const data = await api("/api/ocr-text", {method: "POST",
-      body: JSON.stringify({text: ocrtext.value, post})});
-    if (data.journal_posted) {
-      msg("Captured and posted.");
-      return show("invoices");
-    }
-    document.getElementById("ocrtextresult").innerHTML =
-      "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
-    msg("Not saved yet — check the details, then Post after review.");
+      body: JSON.stringify({text: ocrtext.value})});
+    msg(data.needs_review ? "Captured — review needed."
+                          : "Captured and posted.");
+    show("invoices");
   } catch (e) { msg(e.message, false); }
 }
 async function addEmployee() {
@@ -569,15 +602,21 @@ class Handler(BaseHTTPRequestHandler):
                     "challan_due_date":
                         deduction.challan_due_date.isoformat()})
             if parsed.path == "/api/ocr-text":
-                return self._capture_and_maybe_post(
-                    payload["text"], force=payload.get("post") is True)
+                return self._capture_and_maybe_post(payload["text"])
             return self._send(404, {"error": "Not found."})
         except Exception as error:
             return self._send(400, {"error": str(error)})
 
-    def _capture_and_maybe_post(self, text: str, force: bool = False):
-        result = capture_and_post(self.store, text, force=force)
-        return self._send(201 if result["posted"] else 200, {
+    def _capture_and_maybe_post(self, text: str):
+        store = self.store
+        subledger = store.subledger()
+        result = capture_vendor_invoice(subledger, text)
+        store.save_subledger(subledger)
+        posted = False
+        if not result["parse"]["needs_review"]:
+            store.post_journal(result["journal"])
+            posted = True
+        return self._send(201, {
             "vendor": result["party"].name,
             "created_vendor": result["created_vendor"],
             "invoice_number": result["invoice"].invoice_number,
@@ -585,8 +624,7 @@ class Handler(BaseHTTPRequestHandler):
             "confidence_percent": result["parse"]["confidence_percent"],
             "warnings": result["parse"]["warnings"],
             "needs_review": result["parse"]["needs_review"],
-            "journal_posted": result["posted"],
-            "text": text,
+            "journal_posted": posted,
         })
 
     def _handle_ocr_upload(self, query: dict):
@@ -600,8 +638,7 @@ class Handler(BaseHTTPRequestHandler):
                 header, _, data = part.partition(b"\r\n\r\n")
                 for token in header.split(b";"):
                     if b"filename=" in token:
-                        filename = token.split(b"=", 1)[1].split(
-                            b"\r\n", 1)[0].strip(
+                        filename = token.split(b"=", 1)[1].strip(
                             b' "\r\n').decode(errors="replace")
                 file_bytes = data.rstrip(b"\r\n-")
             elif b'name="engine"' in part:
