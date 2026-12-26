@@ -625,3 +625,59 @@ class StoreTests(unittest.TestCase):
             reloaded = Store(path)
             self.assertIn(party.party_id, reloaded.subledger().parties)
             self.assertEqual(reloaded.settings["framework"], "ind-as")
+
+
+class ComplianceTests(unittest.TestCase):
+    def test_payroll_register_and_journal(self):
+        from open_ledger.compliance import (
+            Employee, payroll_journal, payroll_register)
+        register = payroll_register([
+            Employee("E1", "Asha", D("60000"), monthly_tds=D("3000")),
+            Employee("E2", "Ravi", D("18000")),
+        ], "2026-12")
+        asha, ravi = register["payslips"]
+        self.assertEqual(asha.employee_pf, D("1800.00"))  # ceiling applied
+        self.assertEqual(asha.employee_esi, D("0.00"))  # above ESI ceiling
+        self.assertEqual(ravi.employee_esi, D("135.00"))
+        self.assertEqual(ravi.net_pay, D("16585.00"))
+        journal = payroll_journal(register, date(2026, 12, 31))
+        self.assertEqual(journal.total_debit, journal.total_credit)
+
+    def test_gst_workings(self):
+        from open_ledger.compliance import gstr1_summary, gstr3b_summary
+        from open_ledger.ocr import capture_vendor_invoice
+        from open_ledger.subledger import InvoiceLine, Subledger
+        sub = Subledger()
+        customer = sub.create_party(
+            "Cust", "customer", gstin="27AAKCS1234F1Z5")
+        sub.create_sales_invoice(
+            customer.party_id,
+            [InvoiceLine("Svc", D(1), D("100000"), D("18"))],
+            invoice_date=date(2026, 12, 10), seller_state="27")
+        capture_vendor_invoice(
+            sub, "Vend\nGSTIN: 27ABCDE1234F1Z5\nInvoice No: V-1\n"
+                 "Invoice Date: 05/12/2026\nTaxable Value: 50,000\n"
+                 "CGST: 4,500\nSGST: 4,500\nGrand Total: 59,000")
+        g1 = gstr1_summary(sub, "2026-12")
+        self.assertEqual(g1["total_tax"], D("18000.00"))
+        self.assertEqual(len(g1["b2b"]), 1)
+        g3 = gstr3b_summary(sub, "2026-12")
+        self.assertEqual(g3["total_cash_payable"], D("9000.00"))
+
+    def test_tds_register_due_dates(self):
+        from open_ledger.compliance import (
+            TdsDeduction, compliance_calendar, tds_register)
+        register = tds_register([
+            TdsDeduction("Contractor", "ABCDE1234F", "194C",
+                         date(2026, 12, 15), D("200000"),
+                         rate_percent=D("2")),
+            TdsDeduction("Consultant", "FGHIJ5678K", "194J",
+                         date(2026, 3, 20), D("100000")),
+        ], as_on=date(2026, 12, 26))
+        self.assertEqual(register["total_tds"], D("14000.00"))
+        self.assertEqual(register["rows"][0]["challan_due_date"],
+                         "2027-01-07")
+        self.assertEqual(register["rows"][1]["challan_due_date"],
+                         "2026-04-30")
+        self.assertEqual(register["overdue_count"], 1)
+        self.assertEqual(len(compliance_calendar(2027)), 52)
