@@ -7,6 +7,9 @@ Commands:
     npv RATE FLOW...     net present value of cash flows (first is today)
     irr FLOW...          internal rate of return
     breakeven FIXED PRICE VARIABLE
+    report CHART JOURNAL [--company NAME] [--out FILE]
+                                 monthly MIS + statements + KPIs +
+                                 HTML dashboard
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from .core import (
     load_journal_csv,
 )
 from .finance import break_even, irr, loan_amortisation, npv
+from .reporting import mis_pack, render_html_dashboard
 
 
 def _print_statements(ledger: GeneralLedger) -> None:
@@ -115,6 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     be.add_argument("fixed_costs")
     be.add_argument("price_per_unit")
     be.add_argument("variable_cost_per_unit")
+    report = sub.add_parser("report", help="MIS pack + HTML dashboard")
+    report.add_argument("chart", type=Path)
+    report.add_argument("journal", type=Path)
+    report.add_argument("--company", default="Company")
+    report.add_argument("--out", type=Path, default=Path("dashboard.html"))
 
     args = parser.parse_args(argv)
     try:
@@ -149,6 +158,22 @@ def main(argv: list[str] | None = None) -> int:
             )
             for key, value in result.items():
                 print(f"{key}: {value}")
+            return 0
+        if args.command == "report":
+            chart = ChartOfAccounts.from_csv(args.chart)
+            entries = load_journal_csv(args.journal)
+            pack = mis_pack(chart, entries)
+            kpis = pack["kpis"]
+            print(f"Revenue: {format_money(kpis['revenue'])}")
+            print(f"Profit: {format_money(kpis['profit'])} "
+                  f"({kpis['profit_margin_percent']}% margin)")
+            print(f"Cash & bank: {format_money(kpis['cash_and_bank'])}")
+            print(f"Current ratio: {kpis['current_ratio']}")
+            print(f"Months reported: {kpis['months_reported']}")
+            args.out.write_text(
+                render_html_dashboard(pack, args.company), encoding="utf-8"
+            )
+            print(f"Dashboard written to {args.out}")
             return 0
     except (ValueError, OSError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
