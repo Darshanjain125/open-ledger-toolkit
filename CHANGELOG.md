@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0 - 2026-12-26
+
+Ind AS coverage, framework toggle, and the full ratio library.
+
+- New `open_ledger/standards.py`: all 40 Ind AS registered (1–41 and 101–118) with Indian GAAP (AS) counterparts, system support level, and key conversion differences — including Ind AS 118 (notified 16 Dec 2026, G.S.R. 1068(E), replacing Ind AS 1 from 1 Apr 2027)
+- Calculators: Ind AS 116 lease liability/ROU schedule, Ind AS 115 allocation and over-time revenue, Ind AS 12 deferred tax (balance-sheet approach), Ind AS 36 impairment, Ind AS 37 discounted provisions, Ind AS 2 NRV, Ind AS 23 borrowing-cost capitalisation, Ind AS 33 basic/diluted EPS, Ind AS 102 share-based payment
+- Framework toggle: balanced conversion adjustments applied to a copy of the books, statements under the target framework, profit/equity reconciliation bridge by standard (`--framework` + `--adjustments` on `financial-statements`); matching Framework_Toggle sheet in the workbook
+- New `open_ledger/ratios.py`: 48 ratios (liquidity, solvency, coverage, profitability, efficiency, cash flow, market) with Schedule III mandated ratios flagged; `python -m open_ledger ratios inputs.csv`; All_Ratios sheet with live formulas (workbook now 14 sheets)
+- `docs/ind-as-guide.md` generated from the registry; `python -m open_ledger standards`
+- 38 unit tests total, all passing
+
 ## 1.3.0 - 2026-12-26
 
 Schedule III statements and bank-statement importers.

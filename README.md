@@ -20,10 +20,12 @@ python -m open_ledger statements examples/chart_of_accounts.csv examples/journal
 | `open_ledger/reporting.py` | Monthly MIS, cash-flow summary, KPI pack, and a self-contained HTML dashboard from one journal CSV |
 | `open_ledger/statements.py` | Schedule III balance sheet & P&L (Division I/II/III), comparatives with variance, basic EPS |
 | `open_ledger/importers.py` | Bank-statement importers (HDFC/ICICI/SBI/Axis/Kotak/generic) with auto-matching to books |
+| `open_ledger/standards.py` | All 40 Ind AS registered with Indian GAAP counterparts, calculators (115/116/12/36/37/102/33…), and the Indian GAAP <-> Ind AS conversion toggle with profit/equity bridge |
+| `open_ledger/ratios.py` | 48-ratio library across liquidity, solvency, coverage, profitability, efficiency, cash flow and market, Schedule III ratios flagged |
 | `tools/` | Trial-balance validator and two-list reconciler CLIs |
 | `templates/` + `power-query/` | Excel-ready templates, reusable Power Query functions, and `Open_Ledger_Toolkit_Workbook.xlsx` — an 11-sheet workbook with live formulas, validation, and conditional formatting (yellow = input, blue = formula) |
 
-33 unit tests cover the suite: `python -m unittest discover -s tests`
+38 unit tests cover the suite: `python -m unittest discover -s tests`
 
 Generate a management dashboard from the example books:
 
