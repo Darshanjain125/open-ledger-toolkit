@@ -1,8 +1,8 @@
 account_code,account_name,account_type,reporting_group,parent_code,currency
-1001,Cash and bank,asset,Current assets,,INR
-1101,Trade receivables,asset,Current assets,,INR
-1201,Equipment,asset,Non-current assets,,INR
-2001,Share capital,equity,Equity,,INR
-2201,Trade payables,liability,Current liabilities,,INR
+1001,Cash and bank,asset,Cash and cash equivalents,,INR
+1101,Trade receivables,asset,Trade receivables,,INR
+1201,Equipment,asset,Property plant and equipment,,INR
+2001,Share capital,equity,Share capital,,INR
+2201,Trade payables,liability,Trade payables,,INR
 3001,Revenue,revenue,Revenue,,INR
-3101,Operating expenses,expense,Expenses,,INR
+3101,Operating expenses,expense,Other expenses,,INR
