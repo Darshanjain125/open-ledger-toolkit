@@ -10,10 +10,11 @@ statement, KPIs, and a monthly MIS with dashboards — without an ERP licence.
 - [x] Finance & consolidation: EMI, NPV/IRR, ratios, break-even, FX, cash-flow builder, eliminations, NCI, goodwill (v1.0.0)
 - [x] Excel workbook with live formulas, validation, conditional formatting (v1.1.0)
 - [x] Reporting pack: monthly MIS, cash-flow summary, KPI pack, self-contained HTML dashboard, Excel MIS dashboard sheet with chart (v1.2.0)
+- [x] Schedule III statements with comparatives + bank-statement importers with auto-matching (v1.3.0)
 
 ## Next — statements & MIS depth
-- [ ] Schedule III Division I / II / III statement formats with notes-to-accounts scaffolding
-- [ ] Comparative statements (current vs. previous period, variance ₹ and %)
+- [x] Schedule III Division I / II / III statement formats (v1.3.0); notes-to-accounts scaffolding still to come
+- [x] Comparative statements (current vs. previous period, variance ₹ and %) (v1.3.0)
 - [ ] Opening balances and period close/open (lock a month, carry forward)
 - [ ] Cost-centre / branch / segment P&L and MIS
 - [ ] Budget vs. actual MIS merged into the monthly dashboard
@@ -21,7 +22,7 @@ statement, KPIs, and a monthly MIS with dashboards — without an ERP licence.
 
 ## Next — subledgers & data in
 - [ ] Sales/purchase invoice registers feeding receivables/payables ageing
-- [ ] Bank-statement importers (CSV layouts of major Indian banks) with auto-matching
+- [x] Bank-statement importers (HDFC/ICICI/SBI/Axis/Kotak/generic CSV layouts) with auto-matching (v1.3.0)
 - [ ] Payroll register (monthly, employee-wise) feeding journals
 - [ ] Fixed-asset register import and depreciation journal generation
 - [ ] GST return workings (GSTR-1/3B summaries from registers), TDS challan tracking

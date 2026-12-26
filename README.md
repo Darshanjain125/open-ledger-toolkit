@@ -18,10 +18,12 @@ python -m open_ledger statements examples/chart_of_accounts.csv examples/journal
 | `open_ledger/finance.py` | Loan EMI amortisation, NPV, IRR, CAGR, payback, ratio analysis, working-capital cycle, break-even, budget variance, FX revaluation, indirect cash-flow builder |
 | `open_ledger/consolidation.py` | Entity trial-balance aggregation, intercompany differences, elimination journals, NCI, goodwill |
 | `open_ledger/reporting.py` | Monthly MIS, cash-flow summary, KPI pack, and a self-contained HTML dashboard from one journal CSV |
+| `open_ledger/statements.py` | Schedule III balance sheet & P&L (Division I/II/III), comparatives with variance, basic EPS |
+| `open_ledger/importers.py` | Bank-statement importers (HDFC/ICICI/SBI/Axis/Kotak/generic) with auto-matching to books |
 | `tools/` | Trial-balance validator and two-list reconciler CLIs |
 | `templates/` + `power-query/` | Excel-ready templates, reusable Power Query functions, and `Open_Ledger_Toolkit_Workbook.xlsx` — an 11-sheet workbook with live formulas, validation, and conditional formatting (yellow = input, blue = formula) |
 
-29 unit tests cover the suite: `python -m unittest discover -s tests`
+33 unit tests cover the suite: `python -m unittest discover -s tests`
 
 Generate a management dashboard from the example books:
 

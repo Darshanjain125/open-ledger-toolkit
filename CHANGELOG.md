@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 - 2026-12-26
+
+Schedule III statements and bank-statement importers.
+
+- New `open_ledger/statements.py`: Schedule III balance sheet and profit & loss (Division I/II/III titles), reporting-group mapping with explicit overrides and unmapped-group reporting, current-year profit in Other equity, basic EPS, comparative statements with variance ₹ and %, text and HTML rendering
+- CLI: `python -m open_ledger financial-statements CHART JOURNAL [--previous JOURNAL] [--company NAME] [--division 1|2|3] [--shares N] [--out FILE]`
+- New `open_ledger/importers.py`: bank-statement CSV importers with layout auto-detection (HDFC, ICICI, SBI, Axis, Kotak, generic), preamble skipping, multi-format dates, reference extraction from narrations, normalised CSV export, and auto-matching against book entries (exact reference+amount matched, amount-only suggested)
+- CLI: `python -m open_ledger import-bank STATEMENT.csv [--out normalised.csv]`; examples `examples/hdfc_statement.csv`, `examples/icici_statement.csv`
+- Example chart reporting groups made specific (Cash and cash equivalents, Trade receivables, …) so Schedule III lines populate properly; KPI current-ratio logic hardened for specific group names
+- 33 unit tests total, all passing
+
 ## 1.2.0 - 2026-12-26
 
 Reporting pack and dashboards.
